@@ -1,27 +1,16 @@
-# Hidden Track: setup (about 15 minutes, once)
+# Hidden Track: one app for iPhone and laptop
 
-Needs: Spotify Premium, a GitHub account (free), a computer for steps 1-2.
+Needs: Spotify Premium, a free GitHub account, a computer for the one-time setup.
 
-1. Host the files (GitHub Pages)
-   - github.com > New repository > name `hidden-track` > Public > Create.
-   - "uploading an existing file" > drag in index.html, manifest.webmanifest and the three icon PNGs > Commit.
-   - Settings > Pages > Source: "Deploy from a branch", Branch: main, folder / (root) > Save.
-   - After 1-2 minutes your app is at https://YOUR-GITHUB-NAME.github.io/hidden-track/
-
-2. Create the Spotify app
-   - developer.spotify.com/dashboard > log in with your Premium account > Create app.
-   - Name/description: anything. Redirect URI: https://YOUR-GITHUB-NAME.github.io/hidden-track/
-     (exactly, including the final slash). API: tick "Web API". Save.
-   - Open the app's Settings and copy the Client ID.
-   - Anyone else who logs in with their own Spotify account must be added under
-     User Management (max 5 people). Not needed if only you log in.
-
-3. On the iPhone
-   - Open the URL from step 1 in Safari > Share > Add to Home Screen.
-   - Open Hidden Track from the Home Screen, paste the Client ID, Save, Log in with Spotify.
-   - Allow camera access when asked.
-
-Playing
-   - Open the Spotify app once and play any song for a second (this "wakes" it as a
-     playback device), then switch to Hidden Track and scan cards.
-   - QR codes must contain open.spotify.com/track/... links (or spotify:track:... URIs).
+1. GitHub: new PUBLIC repository "hidden-track" > upload all files from this folder >
+   Settings > Pages > Deploy from a branch > main, / (root) > Save.
+   Address: https://YOUR-GITHUB-NAME.github.io/hidden-track/
+2. developer.spotify.com/dashboard > Create app (or open your existing one) >
+   Redirect URIs: add https://YOUR-GITHUB-NAME.github.io/hidden-track/ (exactly, final slash included) > Save.
+   Copy the Client ID.
+3. iPhone: open the address in Safari > Share > Add to Home Screen > open the icon >
+   paste Client ID > Log in with Spotify.
+   Laptop (optional): open the same address in Chrome/Edge/Safari > paste Client ID > Log in.
+4. Paste a playlist link (Spotify: playlist > ... > Share > Copy link) > Load playlist.
+5. Before playing: open Spotify on the device that should play and play any song for a second.
+   Then: Play > Reveal > Next song. The Deck tab shows the decade chart.
