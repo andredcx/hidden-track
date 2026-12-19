@@ -120,7 +120,7 @@
   .vbar{height:8px;border-radius:4px;background:var(--bg2);overflow:hidden;margin:6px 0}
   .vbar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--violet));width:0;transition:width .4s}
   .vrow{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px}
-  .vrow .btn{width:auto;margin:0;padding:6px 12px;font-size:14px}
+  .vrow .btn{width:auto;margin:0;padding:6px 12px;font-size:14px;flex:none}
   .hist{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin-top:20px;align-items:start}
   .col{display:flex;flex-direction:column;align-items:center;min-width:0}
   .nums{font-size:12px;font-weight:700;white-space:nowrap;margin-bottom:6px;text-align:center;line-height:1.3}
@@ -248,20 +248,19 @@
       <p class="plname" id="plName"></p>
       <div class="muted" id="plOwner" style="font-size:14px"></div>
       <div class="stats" id="stats"></div>
-      <div class="vrow"><span id="vText"></span><button class="btn ghost" id="vPauseBtn">Pause</button></div>
-      <div class="vbar"><i id="vFill"></i></div>
+      <div class="vrow"><span id="vText"></span><button class="btn ghost" id="pcBtn">Pre-check</button></div>
+      <div class="vbar" id="vbarWrap" style="display:none"><i id="vFill"></i></div>
       <div class="hist" id="hist"></div>
       <div class="legend">
-        <span><i style="background:#94FDFF"></i>Available, year checked</span>
-        <span><i style="background:repeating-linear-gradient(45deg,#94FDFF 0 4px,rgba(148,253,255,.4) 4px 8px)"></i>Available, not checked yet (Spotify date)</span>
+        <span><i style="background:#94FDFF"></i>Available</span>
         <span><i style="background:rgba(148,253,255,.22);box-shadow:inset 0 0 0 1.5px rgba(148,253,255,.55)"></i>Used</span>
+        <span>"Not sure" = no usable Spotify date, a compilation not checked yet, or an earlier release that needs a look.</span>
         <span class="legend-short">? = not sure, &lt;50 = before 1950.</span>
         <span>Numbers: available (colour) / used (grey). The song now playing isn't counted until you move on. Untick a box to leave that decade out.</span>
       </div>
       <div class="tools">
         <button class="btn ghost small" id="newRunBtn">New game</button>
         <button class="btn ghost small" id="csvBtn">Year list (CSV, spoilers)</button>
-        <button class="btn ghost small" id="recheckBtn">Re-check "Not sure"</button>
       </div>
     </div>
   </section>
@@ -2716,6 +2715,8 @@ async function api(path, opts = {}, attempt = 0){
     body: opts.body ? JSON.stringify(opts.body) : undefined });
   if(r.status === 401 && attempt === 0){ await token(true); return api(path, opts, 1); }
   if(r.status === 429 && attempt < 4){
+    const body = await r.clone().json().catch(() => null);
+    if(body && body.error && body.error.reason === 'QUOTA_EXCEEDED'){ const e = new Error('Spotify usage limit reached'); e.status = 429; e.reason = 'QUOTA_EXCEEDED'; throw e; }
     const wait = (parseInt((r.headers && r.headers.get('Retry-After')) || '2', 10) + 1) * 1000;
     await sleep(wait); return api(path, opts, attempt + 1);
   }
@@ -2768,7 +2769,7 @@ async function fetchPlaylist(id, onProgress){
     tracks, skipped, total, loadedAt: Date.now() };
 }
 
-/* ============================== year check (Spotify + MusicBrainz + Wikidata) ============================== */
+/* ============================== year (Spotify data only) ============================== */
 const fold = s => (s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 function norm(s){
   return fold(s).toLowerCase().replace(/&/g, ' and ').replace(/[’'`´]/g, '')
@@ -2785,149 +2786,66 @@ function cleanTitle(t){
   s = s.replace(/\s+-\s+(?:feat\.?|ft\.?)\s.*$/i, '');
   return s.trim();
 }
-const yearOf = d => { const y = parseInt(String(d || '').slice(0, 4), 10); return (y >= 1900 && y <= THIS_YEAR + 1) ? y : null; };
-const VERSION_WORDS = /\b(live|remix|demo|acoustic|instrumental|karaoke|cover|edit|re-?recorded|unplugged|session|rehearsal)\b/i;
-async function getJSON(url, tries = 3){
-  for(let i = 0; i < tries; i++){
-    const r = await fetch(url, { headers: { Accept: 'application/json' } });
-    if(r.status === 404) return null;
-    if(r.ok) return r.json();
-    if(r.status === 503 || r.status === 429){ await sleep(1500 * (i + 1)); continue; }
-    throw new Error('HTTP ' + r.status);
-  }
-  throw new Error('service busy');
+// Spotify gives release dates as "1984", "1984-10" or "1984-10-19" (precision: year / month / day).
+// Only the first four digits count. A year of 1900 or earlier, or later than next year, is a placeholder or a data error.
+function spotifyYear(d){
+  const m = String(d == null ? '' : d).trim().match(/^(\d{4})(?:-\d{1,2})?(?:-\d{1,2})?/);
+  if(!m) return null;
+  const y = parseInt(m[1], 10);
+  return (y > 1900 && y <= THIS_YEAR + 1) ? y : null;
 }
-// MusicBrainz allows about one request per second: every MusicBrainz call queues here.
-let mbNext = 0;
-async function mbSlot(){
-  const now = Date.now(), wait = Math.max(0, mbNext - now);
-  mbNext = Math.max(now, mbNext) + 1100;
-  if(wait) await sleep(wait);
+const yearOf = spotifyYear;
+const VERSION_WORDS = /\b(live|remix|demo|acoustic|instrumental|karaoke|cover|re-?recorded|unplugged|rehearsal)\b/i;
+const COMPILATION_RE = /\b(greatest hits|best of|the best|very best|hits|collection|anthology|essentials?|gold|platinum|number ones|singles|ultimate|kolekcja|przeboje|zlote|złote|top \d+)\b/i;
+const REISSUE_RE = /\b(remaster(ed)?|deluxe|anniversary|expanded|edition|reissue|legacy)\b/i;
+const isCompilation = t => t.at === 'compilation' || COMPILATION_RE.test(t.al || '');
+const looksReissue = t => REISSUE_RE.test((t.al || '') + ' ' + (t.t || ''));
+async function searchTracks(q){
+  const j = await api('/search?type=track&limit=10&market=from_token&q=' + encodeURIComponent(q));
+  return (j && j.tracks && j.tracks.items) || [];
 }
-async function mbJSON(url){
-  for(let i = 0; i < 4; i++){
-    await mbSlot();
-    const r = await fetch(url, { headers: { Accept: 'application/json' } });
-    if(r.status === 404) return null;
-    if(r.ok) return r.json();
-    if(r.status === 503 || r.status === 429){ mbNext += 2500 * (i + 1); continue; }
-    throw new Error('HTTP ' + r.status);
-  }
-  throw new Error('MusicBrainz busy');
-}
-async function mbByIsrc(isrc){
-  if(!isrc) return { year:null, note:'Spotify gave no ISRC' };
-  const j = await mbJSON('https://musicbrainz.org/ws/2/isrc/' + encodeURIComponent(isrc) + '?inc=releases&fmt=json');
-  const recs = (j && j.recordings) || [];
-  if(!recs.length) return { year:null, note:'ISRC ' + isrc + ' not in MusicBrainz' };
-  const years = recs.map(r => {
-    const ys = [yearOf(r['first-release-date'])].concat((r.releases || []).map(x => yearOf(x.date)));
-    return Math.min(...ys.filter(Boolean));
-  }).filter(isFinite);
-  if(!years.length) return { year:null, note:'no dates on ISRC match' };
-  return { year: Math.min(...years), note: recs.length + ' recording(s) with ISRC ' + isrc, link:'https://musicbrainz.org/isrc/' + isrc };
-}
-async function mbSearch(title, artist, rawTitle){
-  const esc = s => s.replace(/["\\]/g, ' ');
-  const q = 'recording:"' + esc(title) + '" AND artist:"' + esc(artist) + '"';
-  const j = await mbJSON('https://musicbrainz.org/ws/2/recording?query=' + encodeURIComponent(q) + '&limit=50&fmt=json');
-  const want = norm(title), wantA = normArtist(artist), rawIsVersion = VERSION_WORDS.test(rawTitle);
-  const hits = ((j && j.recordings) || []).filter(r => {
-    if((r.score || 0) < 80) return false;
-    if(norm(cleanTitle(r.title)) !== want) return false;
-    const credit = normArtist((r['artist-credit'] || []).map(a => (a.name || (a.artist && a.artist.name) || '') + (a.joinphrase || '')).join(''));
-    if(!credit.includes(wantA)) return false;
-    if(!rawIsVersion && VERSION_WORDS.test(r.disambiguation || '')) return false;
-    return true;
-  });
-  const years = hits.map(r => {
-    const ys = [yearOf(r['first-release-date'])].concat((r.releases || []).map(x => yearOf(x.date)));
-    return Math.min(...ys.filter(Boolean));
-  }).filter(isFinite);
-  const link = 'https://musicbrainz.org/search?type=recording&query=' + encodeURIComponent(q);
-  if(!years.length) return { year:null, note:'no matching recordings', link };
-  const y = Math.min(...years);
-  return { year:y, note: years.filter(v => v === y).length + ' of ' + years.length + ' matching recordings date to ' + y, link };
-}
-async function wikidata(title, artist){
-  const base = 'https://www.wikidata.org/w/api.php?format=json&origin=*';
-  const s = await getJSON(base + '&action=wbsearchentities&type=item&language=en&limit=20&search=' + encodeURIComponent(title));
-  const want = norm(title), wantA = normArtist(artist);
-  const SONGISH = /\b(song|single|piosenka|singel|utwor|utwór)\b/i;
-  const cands = ((s && s.search) || []).filter(x =>
-    (norm(x.label) === want || norm(x.match && x.match.text) === want) && (!x.description || SONGISH.test(fold(x.description))));
-  if(!cands.length) return { year:null, note:'no song item found' };
-  const e = await getJSON(base + '&action=wbgetentities&props=claims|descriptions&languages=en|pl&ids=' + cands.slice(0, 15).map(x => x.id).join('|'));
-  const ents = Object.values((e && e.entities) || {});
-  const SONG_TYPES = ['Q7366', 'Q134556', 'Q105543609', 'Q2188189', 'Q207628'];
-  const val = c => c && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value;
-  const isSong = en => {
-    const d = Object.values(en.descriptions || {}).map(x => fold(x.value)).join(' ');
-    const p31 = ((en.claims && en.claims.P31) || []).map(c => val(c) && val(c).id);
-    return SONGISH.test(d) || p31.some(id => SONG_TYPES.includes(id));
-  };
-  const needPerformer = [], ok = [];
-  for(const en of ents.filter(isSong)){
-    const desc = normArtist(Object.values(en.descriptions || {}).map(x => x.value).join(' '));
-    if(wantA && desc.includes(wantA)) ok.push(en); else needPerformer.push(en);
-  }
-  if(needPerformer.length){
-    const pids = [...new Set(needPerformer.flatMap(en => ((en.claims && en.claims.P175) || []).map(c => val(c) && val(c).id).filter(Boolean)))].slice(0, 40);
-    if(pids.length){
-      const pl = await getJSON(base + '&action=wbgetentities&props=labels&languages=en&ids=' + pids.join('|'));
-      const label = id => normArtist(pl && pl.entities && pl.entities[id] && pl.entities[id].labels && pl.entities[id].labels.en && pl.entities[id].labels.en.value);
-      for(const en of needPerformer){
-        const perf = ((en.claims && en.claims.P175) || []).map(c => val(c) && val(c).id);
-        if(perf.some(id => id && label(id) && (label(id) === wantA || label(id).includes(wantA) || wantA.includes(label(id))))) ok.push(en);
-      }
+// Two quick Spotify searches, run while the song starts playing:
+//  1) the same recording (ISRC code) on other releases, e.g. the original album behind a compilation;
+//  2) the same song by the same artist (live, remix, karaoke, cover versions left out).
+// Year = earliest of: the playlist album, (1) and (2).
+async function spotifyCheck(t){
+  const A = spotifyYear(t.d), artist = t.a[0] || '', title = cleanTitle(t.t);
+  const wantT = norm(title), wantA = normArtist(artist), rawIsVersion = VERSION_WORDS.test(t.t);
+  const earliest = list => {
+    let best = null;
+    for(const x of list){
+      const d = x.album && x.album.release_date, y = spotifyYear(d);
+      if(y && (!best || y < best.y)) best = { y, al: (x.album && x.album.name) || '', d };
     }
-  }
-  let best = null;
-  for(const en of ok){
-    for(const c of ((en.claims && en.claims.P577) || [])){
-      const t = val(c) && val(c).time;
-      const y = t ? yearOf(t.replace(/^\+/, '')) : null;
-      if(y && (!best || y < best.y)) best = { y, id: en.id };
-    }
-  }
-  if(!best) return { year:null, note:'song found, no publication date' };
-  return { year: best.y, note:'publication date on ' + best.id, link:'https://www.wikidata.org/wiki/' + best.id };
-}
-// Earliest year backed by the exact-recording match or by two sources agreeing.
-function decideYear(sources, reissueHint){
-  const ys = sources.filter(s => s.year);
-  if(!ys.length) return { year:null, confidence:'check', why:'No source returned a year.' };
-  const supported = ys.filter(s => s.key === 'mb_isrc' || ys.some(o => o !== s && o.year === s.year));
-  const external = ys.filter(s => s.key !== 'spotify');
-  const pool = supported.length ? supported : (external.length ? external : ys);
-  const year = Math.min(...pool.map(s => s.year));
-  const agree = ys.filter(s => s.year === year).length;
-  const spread = Math.max(...ys.map(s => s.year)) - Math.min(...ys.map(s => s.year));
-  let confidence, why;
-  if(agree >= 2){ confidence = 'verified'; why = agree + ' independent sources agree.' + (spread > 1 ? ' Later dates are reissues.' : ''); }
-  else if(spread > 1){ confidence = 'check'; why = 'Sources disagree. Double-check before scoring.'; }
-  else if(ys.length === 1 && ys[0].key === 'spotify'){ confidence = reissueHint ? 'check' : 'likely'; why = reissueHint ? 'Only Spotify had a date, and it looks like a reissue.' : 'Only Spotify had a date.'; }
-  else { confidence = 'likely'; why = ys.length > 1 ? 'Sources within one year of each other.' : 'Only one source had a date.'; }
-  return { year, confidence, why };
-}
-const SRC_LABEL = { spotify:'Spotify (album date)', mb_isrc:'MusicBrainz (exact recording)', mb_search:'MusicBrainz (earliest release)', wikidata:'Wikidata / Wikipedia' };
-// The slower MusicBrainz title search only runs when the other sources don't already all agree.
-async function verifyTrack(t){
-  const artist = t.a[0] || '', title = cleanTitle(t.t);
-  const reissueHint = /remaster|deluxe|anniversary|edition|greatest|best of|hits|collection|anthology|essential/i.test((t.t || '') + ' ' + (t.al || '')) || t.at === 'compilation';
-  const run = async (key, fn) => {
-    try{ return Object.assign({ key }, await fn()); }
-    catch(e){ return { key, year:null, failed:true, note:'lookup failed (' + e.message + ')' }; }
+    return best;
   };
-  const spotify = { key:'spotify', year: yearOf(t.d), note: (t.al || '') + (t.at ? ' · ' + t.at : '') + (reissueHint ? ' · looks like a reissue' : ''),
-    link:'https://open.spotify.com/track/' + t.id };
-  const [isrc, wiki] = await Promise.all([ run('mb_isrc', () => mbByIsrc(t.isrc)), run('wikidata', () => wikidata(title, artist)) ]);
-  const sources = [spotify, isrc, wiki];
-  const ys = sources.filter(s => s.year).map(s => s.year);
-  if(!(ys.length >= 2 && ys.every(y => y === ys[0]))) sources.push(await run('mb_search', () => mbSearch(title, artist, t.t)));
-  const d = decideYear(sources, reissueHint);
-  return { y: d.year, c: d.confidence, why: d.why, err: sources.some(s => s.failed) || undefined, ts: Date.now(),
-    src: sources.map(s => ({ k: s.key, y: s.year || null, n: s.note || '', l: s.link || '' })) };
+  const sameSong = x => norm(cleanTitle(x.name)) === wantT &&
+    (x.artists || []).some(a => normArtist(a.name) === wantA) &&
+    (rawIsVersion || !VERSION_WORDS.test((x.name || '') + ' ' + ((x.album && x.album.name) || '')));
+  let I = null, S = null;
+  const jobs = [];
+  if(t.isrc) jobs.push(searchTracks('isrc:' + t.isrc).then(l => {
+    I = earliest(l.filter(x => !(x.external_ids && x.external_ids.isrc) || x.external_ids.isrc.toUpperCase() === t.isrc.toUpperCase()));
+  }));
+  if(wantT && wantA) jobs.push(searchTracks('track:' + title.replace(/[:"]/g, ' ') + ' artist:' + artist.replace(/[:"]/g, ' ')).then(l => { S = earliest(l.filter(sameSong)); }));
+  const res = await Promise.allSettled(jobs);
+  const errs = res.filter(r => r.status === 'rejected').map(r => r.reason);
+  if(errs.some(e => e instanceof AuthError)) throw errs.find(e => e instanceof AuthError);
+  const failed = errs.length > 0, quota = errs.some(e => e && e.reason === 'QUOTA_EXCEEDED');
+  const ys = [A, I && I.y, S && S.y].filter(Boolean);
+  const y = ys.length ? Math.min(...ys) : null;
+  const comp = isCompilation(t);
+  let c, why;
+  if(!y){ c = 'check'; why = 'Spotify has no usable release date for this song.'; }
+  else if(!A){ c = 'check'; why = 'The album in your playlist has no usable date; the earliest release of this song on Spotify is ' + y + '.'; }
+  else if(y < A - 1){
+    if(I && I.y === y){ c = 'ok'; why = 'This exact recording first came out in ' + y + ' (' + I.al + '). The album in your playlist is a later release.'; }
+    else { c = 'check'; why = 'Spotify also has this song on an earlier release (' + (S ? S.al : '') + ', ' + y + ') than the album in your playlist (' + A + ').'; }
+  }
+  else if(comp && y === A){ c = 'check'; why = 'The song comes from a compilation and Spotify shows no earlier release, so ' + A + ' may be the compilation\'s date.'; }
+  else if(y < A){ c = 'ok'; why = 'Released on Spotify in ' + y + ', a year before the album in your playlist (probably as a single).'; }
+  else { c = 'ok'; why = failed ? 'Spotify release date (the extra check couldn\'t run).' : 'Spotify release date. No earlier release found on Spotify.'; }
+  return { y, c, why, a: A, ad: t.d || '', i: I, s: S, failed: failed || undefined, quota: quota || undefined, ts: Date.now() };
 }
 
 /* ============================== deck state ============================== */
@@ -2945,10 +2863,14 @@ const decade = y => y < 1950 ? 'before' : y >= 2020 ? '2020' : String(Math.floor
 let PL = null, RUN = null;
 const YEARS = {}, OV = {};      // checked years, your corrections
 function loadCaches(){
+  // remove results of the old MusicBrainz/Wikidata check
+  const old = [];
+  for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('h2_y_')) old.push(k); }
+  old.forEach(k => { try{ localStorage.removeItem(k); }catch{} });
   for(let i = 0; i < localStorage.length; i++){
     const k = localStorage.key(i);
     try{
-      if(k && k.startsWith('h2_y_')) YEARS[k.slice(5)] = JSON.parse(localStorage.getItem(k));
+      if(k && k.startsWith('h2_sy_')) YEARS[k.slice(6)] = JSON.parse(localStorage.getItem(k));
       else if(k && k.startsWith('h2_ov_')) OV[k.slice(6)] = JSON.parse(localStorage.getItem(k));
     }catch{}
   }
@@ -2957,12 +2879,12 @@ function bucketOf(t){
   if(OV[t.id]) return { b: decade(OV[t.id]), pending:false };
   const r = YEARS[t.id];
   if(r) return { b: (!r.y || r.c === 'check') ? 'unsure' : decade(r.y), pending:false };
-  const y = yearOf(t.d);
-  return { b: y ? decade(y) : 'unsure', pending:true };
+  const y = spotifyYear(t.d);
+  return { b: (!y || isCompilation(t)) ? 'unsure' : decade(y), pending:false };
 }
 function freshRun(){ const en = {}; BUCKETS.forEach(b => en[b.k] = true); return { used: [], enabled: en, cur:null, curB:null, phase:'idle', log: [], started: null }; }
 // Every song dealt in this game, in order: { id, t, a, y, st: playing | revealed | skipped, ts }
-const yearFor = id => OV[id] || (YEARS[id] && YEARS[id].y) || null;
+const yearFor = id => OV[id] || (YEARS[id] && YEARS[id].y) || (trackById(id) && spotifyYear(trackById(id).d)) || null;
 const logFind = id => RUN && RUN.log ? RUN.log.find(e => e.id === id) : null;
 function ensureLog(){
   if(RUN.log) return;
@@ -3095,7 +3017,7 @@ function nextSong(){
   if(!RUN.started) RUN.started = Date.now();
   saveRun();
   renderPlay(); renderDeck();
-  verifyNow(pick.id).catch(() => {});      // start the year check now so the reveal is instant
+  checkNow(pick.id).catch(() => {});      // quick Spotify check while the song starts, so the reveal is instant
   startPlayback();
 }
 async function reveal(){
@@ -3106,24 +3028,28 @@ async function reveal(){
   if(entry) entry.st = 'revealed';
   saveRun();
   renderPlay();
-  $('#answer').innerHTML = '<div class="spinner"></div><p class="muted">Checking the year with Spotify, MusicBrainz and Wikidata…</p>';
-  try{ await verifyNow(id); }catch{}
+  $('#answer').innerHTML = '<div class="spinner"></div><p class="muted">Checking Spotify…</p>';
+  try{ await checkNow(id); }catch(e){ if(e instanceof AuthError){ overlay('ovLogin'); return; } }
   if(entry){ entry.y = yearFor(id) || entry.y; saveRun(); }
   if(RUN.cur === id) renderAnswer();
   renderPlayed();
 }
 function renderAnswer(){
   const t = trackById(RUN.cur); if(!t) return;
-  const r = YEARS[t.id] || { y: yearOf(t.d), c:'check', why:'Year check failed. Showing Spotify\'s date.', src: [] };
-  const ov = OV[t.id];
-  const year = ov || r.y;
+  const A = spotifyYear(t.d);
+  const r = YEARS[t.id] || { y: A, c: 'check', why: 'Couldn\'t check Spotify for earlier releases, so this is the album date.', a: A, ad: t.d };
+  const ov = OV[t.id], year = ov || r.y;
   const b = year ? BK[decade(year)] : BK.unsure;
   const conf = ov ? 'user' : r.c;
-  const badge = { user:'<span class="badge b-user">Your correction</span>', verified:'<span class="badge b-verified">✓ Year verified</span>',
-    likely:'<span class="badge b-likely">Probably right</span>', check:'<span class="badge b-check">⚠ Check the year</span>' }[conf];
-  const g = 'https://www.google.com/search?q=' + encodeURIComponent('"' + cleanTitle(t.t) + '" ' + (t.a[0] || '') + ' original release year');
-  const rows = (r.src || []).map(s => '<tr><td><b>' + escH(SRC_LABEL[s.k] || s.k) + '</b><br><small>' + escH(s.n) + '</small>' +
-    (s.l ? ' <a href="' + escH(s.l) + '" target="_blank" rel="noopener">open</a>' : '') + '</td><td class="y">' + (s.y || '—') + '</td></tr>').join('');
+  const badge = { user:'<span class="badge b-user">Your correction</span>',
+    ok:'<span class="badge b-verified">✓ Spotify release year</span>',
+    check:'<span class="badge b-check">⚠ Worth a quick check</span>' }[conf];
+  const g = 'https://www.google.com/search?q=' + encodeURIComponent('"' + cleanTitle(t.t) + '" ' + (t.a[0] || '') + ' release year');
+  const row = (label, info, y) => '<tr><td><b>' + escH(label) + '</b><br><small>' + escH(info) + '</small></td><td class="y">' + (y || '—') + '</td></tr>';
+  const rows =
+    row('Album in your playlist', (t.al || '') + (isCompilation(t) ? ' (compilation)' : '') + ' · released ' + (r.ad || t.d || 'no date'), r.a) +
+    row('Same recording, earliest release on Spotify', r.i ? r.i.al + ' · ' + r.i.d : (t.isrc ? (YEARS[t.id] ? 'none found' : 'not checked') : 'no recording code'), r.i && r.i.y) +
+    row('Same song by ' + (t.a[0] || 'the artist') + ', earliest on Spotify', r.s ? r.s.al + ' · ' + r.s.d : (YEARS[t.id] ? 'none found' : 'not checked'), r.s && r.s.y);
   const qr = LS.get('qr', true) ? '<div class="qrsmall">' + qrSvg('https://open.spotify.com/track/' + t.id) + '</div><div class="muted" style="font-size:12px">Scan to open it in Spotify</div>' : '';
   const box = $('#answer');
   box.style.setProperty('--dc', b.color);
@@ -3132,67 +3058,88 @@ function renderAnswer(){
     '<div class="decade">' + (year ? b.label : 'Year unknown') + '</div>' +
     '<div class="title">' + escH(t.t) + '</div>' +
     '<div class="artist">' + escH(t.a.join(', ')) + '</div>' + badge +
-    '<p class="muted" style="font-size:13px;margin:8px 0 0">' + escH(ov ? 'The automatic check said ' + (r.y || 'unknown') + '.' : r.why) + '</p>' +
-    '<details' + (conf === 'check' ? ' open' : '') + '><summary>How the year was checked</summary>' +
+    '<p class="muted" style="font-size:13px;margin:8px 0 4px">' + escH(ov ? 'Spotify said ' + (r.y || 'unknown') + '.' : r.why) + '</p>' +
+    '<a class="btn small' + (conf === 'check' ? '' : ' ghost') + '" href="' + g + '" target="_blank" rel="noopener">Check the year on Google</a>' +
+    '<details><summary>Spotify dates for this song</summary>' +
       '<table class="sources">' + rows + '</table>' +
-      '<p class="muted" style="font-size:12px">Year = first release of this recording.</p>' +
-      '<a class="btn ghost small" href="' + g + '" target="_blank" rel="noopener">Check on Google</a>' +
+      '<p class="muted" style="font-size:12px">Year = earliest release of this song on Spotify (album, single or EP).</p>' +
       '<button class="btn ghost small" id="fixYear">' + (ov ? 'Change / clear my correction' : 'Correct the year') + '</button>' +
-      '<button class="btn ghost small" id="recheckOne">Check this song again</button>' +
+      '<button class="btn ghost small" id="recheckOne">Check Spotify again</button>' +
     '</details>' + qr;
   $('#fixYear').onclick = () => {
     const v = prompt('Correct year for this song (leave empty to remove your correction):', ov || r.y || '');
     if(v === null) return;
     const y = parseInt(v, 10);
     if(!v.trim()){ delete OV[t.id]; LS.del('ov_' + t.id); }
-    else if(y >= 1900 && y <= THIS_YEAR + 1){ OV[t.id] = y; LS.set('ov_' + t.id, y); }
+    else if(y > 1900 && y <= THIS_YEAR + 1){ OV[t.id] = y; LS.set('ov_' + t.id, y); }
     const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
     renderAnswer(); renderDeck();
   };
   $('#recheckOne').onclick = async () => {
-    delete YEARS[t.id]; LS.del('y_' + t.id);
-    box.innerHTML = '<div class="spinner"></div><p class="muted">Checking again…</p>';
-    try{ await verifyNow(t.id); }catch{}
+    delete YEARS[t.id]; LS.del('sy_' + t.id);
+    box.innerHTML = '<div class="spinner"></div><p class="muted">Checking Spotify…</p>';
+    try{ await checkNow(t.id); }catch{}
+    const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
     renderAnswer(); renderDeck();
   };
 }
 function qrSvg(text){ const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
 
-/* ============================== background year check ============================== */
+/* ============================== Spotify year check: instant per song, optional pre-check ============================== */
 const inflight = {};
-function verifyNow(id){
-  if(YEARS[id] && !YEARS[id].err) return Promise.resolve(YEARS[id]);
+function checkNow(id){
+  if(YEARS[id] && !YEARS[id].failed) return Promise.resolve(YEARS[id]);
   if(inflight[id]) return inflight[id];
   const t = trackById(id); if(!t) return Promise.resolve(null);
-  inflight[id] = verifyTrack(t).then(r => {
+  inflight[id] = spotifyCheck(t).then(r => {
     YEARS[id] = r;
-    if(!r.err) LS.set('y_' + id, r);
+    if(!r.failed) LS.set('sy_' + id, r);
     return r;
   }).finally(() => { delete inflight[id]; scheduleDeck(); });
   return inflight[id];
 }
-let vRunning = false, vPaused = LS.get('vpaused', false), vStart = 0, vDone = 0;
-async function startVerification(){
-  if(vRunning || vPaused || !PL) return;
-  vRunning = true; vStart = Date.now(); vDone = 0;
-  const plId = PL.id;
-  const queue = PL.tracks.filter(t => !YEARS[t.id]);
-  const retried = new Set();
-  const worker = async () => {
-    while(queue.length && !vPaused && PL && PL.id === plId){
-      const t = queue.shift();
-      if(YEARS[t.id] && !YEARS[t.id].err) continue;
-      try{
-        const r = await verifyNow(t.id);
-        if(r && r.err && !retried.has(t.id)){ retried.add(t.id); delete YEARS[t.id]; queue.push(t); }
-      }catch{}
-      vDone++;
-    }
-  };
-  await Promise.all([worker(), worker(), worker()]);
-  vRunning = false;
+// Songs whose Spotify date is doubtful: compilations, remasters/deluxe editions, or no usable date.
+const doubtful = t => !YEARS[t.id] && !OV[t.id] && (isCompilation(t) || looksReissue(t) || !spotifyYear(t.d));
+let pcRunning = false, pcStop = false, pcDone = 0, pcTotal = 0, pcMsg = '';
+async function precheck(){
+  if(pcRunning || !PL) return;
+  const queue = PL.tracks.filter(doubtful);
+  pcRunning = true; pcStop = false; pcDone = 0; pcTotal = queue.length; pcMsg = '';
+  renderPrecheck();
+  for(const t of queue){
+    if(pcStop || !PL) break;
+    const t0 = Date.now();
+    let r = null;
+    try{ r = await checkNow(t.id); }
+    catch(e){ if(e instanceof AuthError){ pcMsg = 'Log in again to continue.'; overlay('ovLogin'); break; } }
+    pcDone++;
+    if(r && r.quota){ pcMsg = 'Spotify\'s usage limit was reached, so the pre-check stopped. Try again later.'; break; }
+    renderPrecheck();
+    const wait = 1000 - (Date.now() - t0);      // about one song per second, gentle on Spotify's limits
+    if(wait > 0) await sleep(wait);
+  }
+  pcRunning = false;
   renderDeck();
-  if(!vPaused && PL && vDone > 0 && PL.tracks.some(t => !YEARS[t.id])) startVerification();
+}
+function renderPrecheck(){
+  if(!PL) return;
+  const n = PL.tracks.filter(doubtful).length, btn = $('#pcBtn');
+  if(pcRunning){
+    $('#vbarWrap').style.display = '';
+    $('#vFill').style.width = (pcTotal ? pcDone / pcTotal * 100 : 0) + '%';
+    $('#vText').innerHTML = 'Pre-checking on Spotify: ' + pcDone + ' / ' + pcTotal + ' · about ' + Math.max(1, Math.ceil((pcTotal - pcDone) / 60)) + ' min left';
+    btn.textContent = 'Stop'; btn.style.display = '';
+    return;
+  }
+  $('#vbarWrap').style.display = 'none';
+  const msg = pcMsg ? '<span class="err">' + escH(pcMsg) + '</span><br>' : '';
+  if(n){
+    $('#vText').innerHTML = msg + fmt(n) + ' songs come from compilations or reissues, so their Spotify date may be late. Each one is checked instantly when it\'s dealt, or pre-check them all now (about ' + Math.max(1, Math.ceil(n / 60)) + ' min).';
+    btn.textContent = 'Pre-check'; btn.style.display = '';
+  }else{
+    $('#vText').innerHTML = msg + '<span class="ok">✓ No doubtful Spotify dates left in this playlist.</span>';
+    btn.style.display = 'none';
+  }
 }
 
 /* ============================== rendering ============================== */
@@ -3224,13 +3171,11 @@ function renderDeck(){
   $('#plOwner').textContent = (PL.owner ? 'by ' + PL.owner + ' · ' : '') + fmt(PL.tracks.length) + ' playable songs' + (skippedTxt ? ' (left out: ' + skippedTxt + ')' : '');
   const c = counts();
   const usedN = RUN.used.length - (RUN.cur ? 1 : 0);
-  const checked = PL.tracks.filter(t => YEARS[t.id] || OV[t.id]).length;
   const unsure = c.unsure.used + c.unsure.avail + c.unsure.pend;
   $('#stats').innerHTML =
     '<div class="stat"><b>' + fmt(PL.tracks.length) + '</b><small>songs</small></div>' +
     '<div class="stat"><b class="muted">' + fmt(usedN) + '</b><small>used</small></div>' +
     '<div class="stat"><b>' + fmt(PL.tracks.length - usedN) + '</b><small>available</small></div>' +
-    '<div class="stat"><b>' + fmt(checked) + '</b><small>years checked</small></div>' +
     '<div class="stat"><b style="color:var(--amber)">' + fmt(unsure) + '</b><small>not sure</small></div>';
   const max = Math.max(1, ...BUCKETS.map(b => c[b.k].used + c[b.k].avail + c[b.k].pend));
   $('#hist').innerHTML = BUCKETS.map(b => {
@@ -3249,24 +3194,9 @@ function renderDeck(){
   $('#hist').querySelectorAll('input[data-b]').forEach(cb => cb.onchange = () => {
     RUN.enabled[cb.dataset.b] = cb.checked; saveRun(); renderDeck(); renderPlay();
   });
-  renderVerify(checked);
+  renderPrecheck();
   if(RUN.phase === 'idle') renderPlay();
   renderPlayed();
-}
-function renderVerify(checked){
-  const n = PL.tracks.length, left = n - checked;
-  $('#vFill').style.width = (n ? checked / n * 100 : 0) + '%';
-  let txt;
-  if(!left) txt = '<span class="ok">✓ All years checked</span>';
-  else if(vPaused) txt = 'Year check paused: ' + fmt(checked) + ' / ' + fmt(n);
-  else {
-    const el = (Date.now() - vStart) / 1000, rate = vDone / Math.max(el, 1);
-    const eta = vDone >= 5 && rate > 0 ? Math.ceil(left / rate / 60) : null;
-    txt = 'Checking years: ' + fmt(checked) + ' / ' + fmt(n) + (eta ? ' · ~' + eta + ' min left' : '') + ' <span class="muted">(keep the app open; you can play meanwhile)</span>';
-  }
-  $('#vText').innerHTML = txt;
-  $('#vPauseBtn').style.display = left ? '' : 'none';
-  $('#vPauseBtn').textContent = vPaused ? 'Resume' : 'Pause';
 }
 function updateRecent(){
   const rec = LS.get('recent', []);
@@ -3385,17 +3315,16 @@ async function loadPlaylist(id, forceReload){
   renderPlay(); renderDeck();
   if(RUN.phase === 'playing') setPaused(true);
   if(RUN.phase === 'revealed' && !YEARS[RUN.cur]) reveal();
-  startVerification();
 }
 function downloadCSV(){
   const used = new Set(RUN.used);
   const cell = v => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const sy = (r, k) => { const s = r && r.src && r.src.find(x => x.k === k); return s && s.y || ''; };
-  const rows = [['Title','Artists','Album','Final year','Confidence','Decade','Spotify album year','MusicBrainz exact','MusicBrainz earliest','Wikidata','Your correction','Status','Spotify link']];
+  const rows = [['Title','Artists','Album','Album type','Spotify release date','Album year','Same recording, earliest','Same song, earliest','Year used','Status','Decade','Your correction','In this game','Spotify link']];
   for(const t of PL.tracks){
     const r = YEARS[t.id], b = bucketOf(t);
-    rows.push([t.t, t.a.join(', '), t.al, OV[t.id] || (r && r.y) || '', r ? r.c : 'not checked yet', BK[b.b].label,
-      sy(r, 'spotify') || yearOf(t.d) || '', sy(r, 'mb_isrc'), sy(r, 'mb_search'), sy(r, 'wikidata'), OV[t.id] || '',
+    const status = OV[t.id] ? 'your correction' : r ? (r.c === 'ok' ? 'ok' : 'worth a check') : (isCompilation(t) ? 'compilation, not checked yet' : 'Spotify date, not checked yet');
+    rows.push([t.t, t.a.join(', '), t.al, t.at || '', t.d || '', spotifyYear(t.d) || '', r && r.i ? r.i.y : '', r && r.s ? r.s.y : '',
+      yearFor(t.id) || '', status, BK[b.b].label, OV[t.id] || '',
       t.id === RUN.cur ? 'now playing' : used.has(t.id) ? 'used' : 'available', 'https://open.spotify.com/track/' + t.id]);
   }
   const csv = '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
@@ -3474,13 +3403,7 @@ function wire(){
     const id = $('#gameSel').value; if(!id || !confirm('Delete this game from the history?')) return;
     LS.set('games', LS.get('games', []).filter(g => g.id !== id)); $('#gameSel').value = ''; renderPlayed();
   };
-  $('#recheckBtn').onclick = () => {
-    let n = 0;
-    for(const t of PL.tracks){ const r = YEARS[t.id]; if(r && (r.c === 'check' || !r.y)){ delete YEARS[t.id]; LS.del('y_' + t.id); n++; } }
-    deckMsg(n ? 'Re-checking ' + n + ' songs.' : 'Nothing to re-check.');
-    renderDeck(); if(!vRunning) startVerification();
-  };
-  $('#vPauseBtn').onclick = () => { vPaused = !vPaused; LS.set('vpaused', vPaused); renderDeck(); if(!vPaused) startVerification(); };
+  $('#pcBtn').onclick = () => { if(pcRunning) pcStop = true; else precheck(); };
   $('#settingsBtn').onclick = () => {
     overlay('ovSettings');
     $('#optRepeat').checked = LS.get('repeat', true); $('#optWake').checked = LS.get('wake', true); $('#optQR').checked = LS.get('qr', true);
@@ -3495,8 +3418,8 @@ function wire(){
   $('#resetClientBtn').onclick = () => { LS.del('tok'); LS.del('client_id'); $('#clientId').value = ''; overlay('ovSetup'); };
   $('#clearCacheBtn').onclick = () => {
     if(!confirm('Forget every checked year? They will be checked again from scratch.')) return;
-    Object.keys(YEARS).forEach(k => { delete YEARS[k]; LS.del('y_' + k); });
-    overlay(null); renderDeck(); if(!vRunning) startVerification();
+    Object.keys(YEARS).forEach(k => { delete YEARS[k]; LS.del('sy_' + k); });
+    overlay(null); renderDeck();
   };
 }
 async function boot(){
