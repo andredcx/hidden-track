@@ -43,8 +43,8 @@
   header{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) 18px 8px}
   .brand{font-weight:800;font-size:20px} .brand span{color:var(--pink)}
   .iconbtn{background:none;border:0;color:var(--muted);font-size:24px;padding:6px 8px}
-  main{display:grid;grid-template-columns:1fr;gap:22px;padding:6px 16px calc(var(--tabh) + env(safe-area-inset-bottom) + 18px);max-width:1500px;margin:0 auto}
-  .panel{background:rgba(36,20,63,.55);border:1px solid var(--line);border-radius:22px;padding:18px}
+  main{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;padding:6px 16px calc(var(--tabh) + env(safe-area-inset-bottom) + 18px);max-width:1500px;margin:0 auto}
+  .panel{min-width:0;background:rgba(36,20,63,.55);border:1px solid var(--line);border-radius:22px;padding:18px}
   #playPanel{display:flex;flex-direction:column;align-items:center;text-align:center;min-height:calc(100vh - 170px)}
   @media (max-width:959px){
     body:not([data-tab=play]) #playPanel, body:not([data-tab=deck]) #deckPanel, body:not([data-tab=played]) #playedPanel{display:none}
@@ -64,7 +64,7 @@
   .phase{display:none;flex-direction:column;align-items:center;width:100%;flex:1;justify-content:center}
   .phase.on{display:flex}
   .songno{font-weight:900;letter-spacing:1px;color:var(--pink);font-size:15px;margin-bottom:6px}
-  .stage{position:relative;width:240px;height:240px;margin:12px 0 22px}
+  .stage{position:relative;width:250px;height:250px;margin:14px 0 34px}
   .vinyl{position:absolute;inset:0;border-radius:50%;
     background:radial-gradient(circle at 50% 50%,transparent 0 21%,#000 21.5% 22.5%,transparent 23%),
       repeating-radial-gradient(circle at 50% 50%,#151515 0 2px,#202020 2px 4px),#111;
@@ -152,6 +152,20 @@
   }
 
   @media (max-width:959px){ #kbdHint1, #kbdHint2{display:none} }
+  .drift{width:100%;max-width:400px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--amber);
+    border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:14px;text-align:center}
+  .drift .btn{margin:8px 0 0;width:100%}
+  .answer .btnrow{display:flex;gap:8px;margin-top:10px}
+  .answer .btnrow .btn{flex:1;margin:0;padding:11px 8px;font-size:14px}
+  .mbact{margin-top:8px;font-size:13px}
+  .mbact .btn{width:100%;margin:0;padding:11px 8px;font-size:14px}
+  .btn.amber{background:var(--amber);color:#1b1030;box-shadow:none}
+  .btn.wait{background:transparent;border:2px dashed var(--line);color:var(--muted);box-shadow:none}
+  .btn.wait[disabled]{opacity:1}
+  .mbact small{display:block;color:var(--muted);margin-top:4px}
+  .linkbtn{background:var(--amber);color:#1b1030;border:0;border-radius:999px;padding:4px 12px;font-weight:800;font-size:13px;margin-left:4px}
+  .searching{color:var(--cyan);animation:blink 1s ease-in-out infinite}
+  @keyframes blink{50%{opacity:.35}}
   /* played list */
   .playedhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
   .playedhead h2{margin:0;font-size:21px}
@@ -165,6 +179,8 @@
   .pr .tag{flex:none;font-size:11px;font-weight:700;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
   .pr.skipped .pt,.pr.skipped .py{opacity:.55}
   .pr.hidden .py{background:var(--line);color:var(--muted)}
+  .pr.cur{cursor:pointer;background:rgba(255,61,139,.10);border-radius:12px;border-top-color:transparent;padding-left:6px;padding-right:6px}
+  .pr .tag.now{color:var(--pink);border-color:var(--pink)}
   .pr a{color:inherit;text-decoration:none}
   /* overlays */
   .overlay{position:fixed;inset:0;background:rgba(10,4,20,.88);display:none;align-items:center;justify-content:center;z-index:10;padding:20px;overflow:auto}
@@ -189,6 +205,10 @@
 <main>
   <!-- ============ PLAY ============ -->
   <section class="panel" id="playPanel">
+    <div class="drift" id="driftBox" style="display:none">
+      <span>Spotify is playing a different song than the game's.</span>
+      <button class="btn small" id="driftBtn">Back to the game song</button>
+    </div>
     <!-- idle -->
     <div class="phase" id="pIdle">
       <div class="stage still" style="width:170px;height:170px"><div class="vinyl"></div><div class="label">?</div></div>
@@ -209,7 +229,6 @@
     <div class="phase" id="pPlaying">
       <div class="songno" id="songNo"></div>
       <div class="stage" id="stage"><div class="halo"></div><div class="halo h2"></div><div class="vinyl"></div><div class="label">?</div></div>
-      <div class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <p class="status" id="playStatus"></p>
       <div id="playErrBox" style="display:none;width:100%;max-width:380px">
         <p class="err" id="playErr"></p>
@@ -2800,6 +2819,57 @@ const COMPILATION_RE = /\b(greatest hits|best of|the best|very best|hits|collect
 const REISSUE_RE = /\b(remaster(ed)?|deluxe|anniversary|expanded|edition|reissue|legacy)\b/i;
 const isCompilation = t => t.at === 'compilation' || COMPILATION_RE.test(t.al || '');
 const looksReissue = t => REISSUE_RE.test((t.al || '') + ' ' + (t.t || ''));
+// MusicBrainz allows about one request per second: its calls queue here.
+let mbNext = 0;
+async function mbSlot(){ const now = Date.now(), wait = Math.max(0, mbNext - now); mbNext = Math.max(now, mbNext) + 1100; if(wait) await sleep(wait); }
+async function mbJSON(url){
+  for(let i = 0; i < 3; i++){
+    await mbSlot();
+    const r = await fetch(url, { headers: { Accept: 'application/json' } });
+    if(r.status === 404) return null;
+    if(r.ok) return r.json();
+    if(r.status === 503 || r.status === 429){ mbNext += 2000 * (i + 1); continue; }
+    throw new Error('HTTP ' + r.status);
+  }
+  throw new Error('MusicBrainz busy');
+}
+// Earliest release of this recording on MusicBrainz: by ISRC code, then by title + artist.
+async function mbEarliest(t){
+  const title = cleanTitle(t.t), artist = t.a[0] || '';
+  let best = null, ok = 0, fail = 0;
+  // dates sort by day; a year-only or month-only date counts as the end of that period
+  const key = d => { const m = String(d || '').match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?/); return m ? m[1] + '-' + (m[2] || '99').padStart(2, '0') + '-' + (m[3] || '99').padStart(2, '0') : '9999'; };
+  const consider = (d, rel, link) => {
+    const y = spotifyYear(d); if(!y) return;
+    const k = key(d);
+    if(!best || k < best.k || (k === best.k && !best.rel && rel)) best = { y, rel: rel || '', d: d || '', link, k };
+  };
+  if(t.isrc){
+    try{
+      const j = await mbJSON('https://musicbrainz.org/ws/2/isrc/' + encodeURIComponent(t.isrc) + '?inc=releases&fmt=json'); ok++;
+      for(const rec of (j && j.recordings) || []){
+        consider(rec['first-release-date'], '', 'https://musicbrainz.org/recording/' + rec.id);
+        for(const rel of rec.releases || []) consider(rel.date, rel.title, 'https://musicbrainz.org/release/' + rel.id);
+      }
+    }catch{ fail++; }
+  }
+  try{
+    const esc = x => x.replace(/["\\]/g, ' ');
+    const q = 'recording:"' + esc(title) + '" AND artist:"' + esc(artist) + '"';
+    const j = await mbJSON('https://musicbrainz.org/ws/2/recording?query=' + encodeURIComponent(q) + '&limit=50&fmt=json'); ok++;
+    const want = norm(title), wantA = normArtist(artist), rawIsVersion = VERSION_WORDS.test(t.t);
+    for(const r of (j && j.recordings) || []){
+      if((r.score || 0) < 80 || norm(cleanTitle(r.title)) !== want) continue;
+      const credit = normArtist((r['artist-credit'] || []).map(a => (a.name || (a.artist && a.artist.name) || '') + (a.joinphrase || '')).join(''));
+      if(!wantA || !credit.includes(wantA)) continue;
+      if(!rawIsVersion && VERSION_WORDS.test(r.disambiguation || '')) continue;
+      consider(r['first-release-date'], '', 'https://musicbrainz.org/recording/' + r.id);
+      for(const rel of r.releases || []) consider(rel.date, rel.title, 'https://musicbrainz.org/release/' + rel.id);
+    }
+  }catch{ fail++; }
+  if(!ok && fail) return { failed: true };
+  return best || { y: null };
+}
 async function searchTracks(q){
   const j = await api('/search?type=track&limit=10&market=from_token&q=' + encodeURIComponent(q));
   return (j && j.tracks && j.tracks.items) || [];
@@ -2942,23 +3012,43 @@ async function playTrack(id){
 }
 function setPaused(p){
   isPaused = p;
-  $('#stage').classList.toggle('paused', p); $('#eq').classList.toggle('paused', p);
+  $('#stage').classList.toggle('paused', p);
   $('#pauseBtn').textContent = p ? 'Play' : 'Pause'; $('#pause2Btn').textContent = p ? 'Play' : 'Pause';
 }
+// Is this Spotify item the song the game dealt? (id, or same title + artist in case Spotify swaps in another copy)
+function isGameSong(item){
+  if(!item || !RUN || !RUN.cur) return false;
+  if(item.id === RUN.cur) return true;
+  const t = trackById(RUN.cur); if(!t) return false;
+  return norm(cleanTitle(item.name)) === norm(cleanTitle(t.t)) && (item.artists || []).some(a => normArtist(a.name) === normArtist(t.a[0] || ''));
+}
+async function playbackState(){ try{ return await api('/me/player?market=from_token'); }catch{ return undefined; } }
 async function togglePause(){
-  if(!deviceId){ if(RUN && RUN.cur) return startPlayback(); return; }
+  if(!RUN || !RUN.cur) return;
+  if(!deviceId) return startPlayback();
   const q = '?device_id=' + encodeURIComponent(deviceId);
   try{
-    if(isPaused){ await api('/me/player/play' + q, { method:'PUT' }); setPaused(false); }
-    else { await api('/me/player/pause' + q, { method:'PUT' }); setPaused(true); }
+    if(isPaused){
+      const st = await playbackState();
+      if(st === null || (st && st.item && !isGameSong(st.item))) return startPlayback();   // something else is loaded: play the game song again
+      await api('/me/player/play' + q, { method:'PUT' }); setPaused(false);
+    }else{ await api('/me/player/pause' + q, { method:'PUT' }); setPaused(true); }
   }catch(e){ if(e.reason === 'NO_ACTIVE_DEVICE' || e.status === 404) startPlayback(); else showPlayError(e); }
 }
-async function restart(){
-  if(!deviceId) return startPlayback();
-  try{
-    await api('/me/player/seek?position_ms=0&device_id=' + encodeURIComponent(deviceId), { method:'PUT' });
-    if(isPaused){ await api('/me/player/play?device_id=' + encodeURIComponent(deviceId), { method:'PUT' }); setPaused(false); }
-  }catch(e){ showPlayError(e); }
+// "From start" always plays the game's song from 0:00, even if Spotify has moved on to another song.
+function restart(){ return startPlayback(); }
+async function backToGameSong(){
+  if(!RUN || !RUN.cur) return;
+  setTab('play');
+  await startPlayback();
+}
+async function checkDrift(){
+  if(!RUN || RUN.phase === 'idle' || !RUN.cur) return;
+  const st = await playbackState();
+  if(st === undefined) return;
+  const other = !!(st && st.item && !isGameSong(st.item));
+  $('#driftBox').style.display = other ? '' : 'none';
+  if(st && st.item && !other) setPaused(!st.is_playing);
 }
 async function keepAwake(on){
   try{
@@ -2985,7 +3075,7 @@ function showPlayError(e){
 function clearPlayError(){ lastErrReason = null; $('#playErrBox').style.display = 'none'; $('#controls').style.display = ''; }
 async function startPlayback(){
   if(!RUN || !RUN.cur) return;
-  clearPlayError(); setPaused(false); $('#playStatus').textContent = 'Starting…';
+  clearPlayError(); setPaused(false); $('#playStatus').textContent = 'Starting…'; $('#driftBox').style.display = 'none';
   try{
     const dev = await playTrack(RUN.cur);
     $('#playStatus').textContent = 'Playing on ' + dev.name;
@@ -2995,6 +3085,7 @@ async function startPlayback(){
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState !== 'visible') return;
   if(RUN && RUN.phase === 'playing' && lastErrReason === 'NO_ACTIVE_DEVICE') setTimeout(startPlayback, 500);
+  else if(RUN && RUN.phase !== 'idle') setTimeout(checkDrift, 700);     // came back from Spotify? make sure the game song is the one loaded
   if(RUN && RUN.phase !== 'idle') keepAwake(true);
 });
 
@@ -3034,22 +3125,30 @@ async function reveal(){
   if(RUN.cur === id) renderAnswer();
   renderPlayed();
 }
+function setOverride(t, y){
+  if(y){ OV[t.id] = y; LS.set('ov_' + t.id, y); } else { delete OV[t.id]; LS.del('ov_' + t.id); }
+  const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
+  renderAnswer(); renderDeck();
+}
 function renderAnswer(){
   const t = trackById(RUN.cur); if(!t) return;
   const A = spotifyYear(t.d);
-  const r = YEARS[t.id] || { y: A, c: 'check', why: 'Couldn\'t check Spotify for earlier releases, so this is the album date.', a: A, ad: t.d };
+  const r = YEARS[t.id] || { y: A, c: 'check', why: 'Couldn\'t look for earlier releases, so this is the album date.', a: A, ad: t.d };
   const ov = OV[t.id], year = ov || r.y;
   const b = year ? BK[decade(year)] : BK.unsure;
   const conf = ov ? 'user' : r.c;
-  const badge = { user:'<span class="badge b-user">Your correction</span>',
-    ok:'<span class="badge b-verified">✓ Spotify release year</span>',
+  const mbr = MB[t.id] || LS.get('mb_' + t.id, null);
+  const badge = { user: '<span class="badge b-user">' + (mbr && mbr.y === ov ? 'MusicBrainz year' : 'Your correction') + '</span>',
+    ok:'<span class="badge b-verified">✓ Year looks right</span>',
     check:'<span class="badge b-check">⚠ Worth a quick check</span>' }[conf];
   const g = 'https://www.google.com/search?q=' + encodeURIComponent('"' + cleanTitle(t.t) + '" ' + (t.a[0] || '') + ' release year');
-  const row = (label, info, y) => '<tr><td><b>' + escH(label) + '</b><br><small>' + escH(info) + '</small></td><td class="y">' + (y || '—') + '</td></tr>';
+  const row = (label, info, y, ids) => '<tr><td><b>' + escH(label) + '</b><br><small' + (ids ? ' id="' + ids[0] + '"' : '') + '>' + info + '</small></td><td class="y"' + (ids ? ' id="' + ids[1] + '"' : '') + '>' + (y || '—') + '</td></tr>';
+  const checked = !!YEARS[t.id];
   const rows =
-    row('Album in your playlist', (t.al || '') + (isCompilation(t) ? ' (compilation)' : '') + ' · released ' + (r.ad || t.d || 'no date'), r.a) +
-    row('Same recording, earliest release on Spotify', r.i ? r.i.al + ' · ' + r.i.d : (t.isrc ? (YEARS[t.id] ? 'none found' : 'not checked') : 'no recording code'), r.i && r.i.y) +
-    row('Same song by ' + (t.a[0] || 'the artist') + ', earliest on Spotify', r.s ? r.s.al + ' · ' + r.s.d : (YEARS[t.id] ? 'none found' : 'not checked'), r.s && r.s.y);
+    row('Album in your playlist', escH((t.al || '') + (isCompilation(t) ? ' (compilation)' : '') + ' · released ' + (r.ad || t.d || 'no date')), r.a) +
+    row('Same recording, earliest release', escH(r.i ? r.i.al + ' · ' + r.i.d : (t.isrc ? (checked ? 'none found' : 'not checked') : 'no recording code')), r.i && r.i.y) +
+    row('Same song by ' + (t.a[0] || 'the artist') + ', earliest release', escH(r.s ? r.s.al + ' · ' + r.s.d : (checked ? 'none found' : 'not checked')), r.s && r.s.y) +
+    row('MusicBrainz, earliest release', '<span class="searching">Searching…</span>', '…', ['mbInfo', 'mbYear']);
   const qr = LS.get('qr', true) ? '<div class="qrsmall">' + qrSvg('https://open.spotify.com/track/' + t.id) + '</div><div class="muted" style="font-size:12px">Scan to open it in Spotify</div>' : '';
   const box = $('#answer');
   box.style.setProperty('--dc', b.color);
@@ -3058,31 +3157,72 @@ function renderAnswer(){
     '<div class="decade">' + (year ? b.label : 'Year unknown') + '</div>' +
     '<div class="title">' + escH(t.t) + '</div>' +
     '<div class="artist">' + escH(t.a.join(', ')) + '</div>' + badge +
-    '<p class="muted" style="font-size:13px;margin:8px 0 4px">' + escH(ov ? 'Spotify said ' + (r.y || 'unknown') + '.' : r.why) + '</p>' +
-    '<a class="btn small' + (conf === 'check' ? '' : ' ghost') + '" href="' + g + '" target="_blank" rel="noopener">Check the year on Google</a>' +
-    '<details><summary>Spotify dates for this song</summary>' +
+    '<p class="muted" style="font-size:13px;margin:8px 0 0">' + escH(ov ? 'The automatic year was ' + (r.y || 'unknown') + '.' : r.why) + '</p>' +
+    '<div class="btnrow">' +
+      '<a class="btn small' + (conf === 'check' ? '' : ' ghost') + '" href="' + g + '" target="_blank" rel="noopener">Check on Google</a>' +
+      '<button class="btn ghost small" id="fixYear">' + (ov ? 'Change my year' : 'Correct the year') + '</button>' +
+    '</div>' +
+    '<div class="mbact" id="mbHint"></div>' +
+    '<details' + (conf === 'check' ? ' open' : '') + '><summary>Release dates for this song</summary>' +
       '<table class="sources">' + rows + '</table>' +
-      '<p class="muted" style="font-size:12px">Year = earliest release of this song on Spotify (album, single or EP).</p>' +
-      '<button class="btn ghost small" id="fixYear">' + (ov ? 'Change / clear my correction' : 'Correct the year') + '</button>' +
-      '<button class="btn ghost small" id="recheckOne">Check Spotify again</button>' +
+      '<p class="muted" style="font-size:12px">The year shown is the earliest of the first three rows. MusicBrainz is for reference; the button under "Correct the year" switches to its year in one tap.</p>' +
+      '<button class="btn ghost small" id="recheckOne">Check again</button>' +
     '</details>' + qr;
   $('#fixYear').onclick = () => {
-    const v = prompt('Correct year for this song (leave empty to remove your correction):', ov || r.y || '');
+    const v = prompt('Correct year for this song (leave empty to go back to the automatic year):', ov || r.y || '');
     if(v === null) return;
     const y = parseInt(v, 10);
-    if(!v.trim()){ delete OV[t.id]; LS.del('ov_' + t.id); }
-    else if(y > 1900 && y <= THIS_YEAR + 1){ OV[t.id] = y; LS.set('ov_' + t.id, y); }
-    const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
-    renderAnswer(); renderDeck();
+    if(!v.trim()) setOverride(t, null);
+    else if(y > 1900 && y <= THIS_YEAR + 1) setOverride(t, y);
+    else alert('Please enter a year between 1901 and ' + (THIS_YEAR + 1) + '.');
   };
   $('#recheckOne').onclick = async () => {
-    delete YEARS[t.id]; LS.del('sy_' + t.id);
-    box.innerHTML = '<div class="spinner"></div><p class="muted">Checking Spotify…</p>';
+    delete YEARS[t.id]; LS.del('sy_' + t.id); delete MB[t.id]; LS.del('mb_' + t.id);
+    box.innerHTML = '<div class="spinner"></div><p class="muted">Checking again…</p>';
     try{ await checkNow(t.id); }catch{}
     const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
     renderAnswer(); renderDeck();
   };
+  loadMB(t);
 }
+const MB = {}, mbInflight = {};
+function loadMB(t){
+  const cached = MB[t.id] || LS.get('mb_' + t.id, null);
+  if(cached){ MB[t.id] = cached; showMB(t, cached); return; }
+  showMB(t, null);
+  if(mbInflight[t.id]) return;
+  mbInflight[t.id] = mbEarliest(t)
+    .then(r => { MB[t.id] = r; if(!r.failed) LS.set('mb_' + t.id, r); })
+    .catch(() => { MB[t.id] = { failed: true }; })
+    .finally(() => { delete mbInflight[t.id]; if(RUN && RUN.cur === t.id && RUN.phase === 'revealed') showMB(t, MB[t.id]); });
+}
+// One-tap MusicBrainz button under "Check on Google" / "Correct the year"
+function showMB(t, r){
+  const info = $('#mbInfo'), yc = $('#mbYear'), act = $('#mbHint');
+  if(!info || !yc || !act) return;
+  if(!r){
+    info.innerHTML = '<span class="searching">Searching…</span>'; yc.textContent = '…';
+    act.innerHTML = '<button class="btn wait" disabled><span class="searching">MusicBrainz: searching…</span></button>';
+    return;
+  }
+  if(r.failed){ info.textContent = 'MusicBrainz didn\'t answer. Tap "Check again" later.'; yc.textContent = '—'; act.innerHTML = '<small>MusicBrainz didn\'t answer.</small>'; return; }
+  if(!r.y){ info.textContent = 'Not found on MusicBrainz'; yc.textContent = '—'; act.innerHTML = '<small>Not found on MusicBrainz.</small>'; return; }
+  info.innerHTML = escH(r.rel || 'first release') + (r.d ? ' · ' + escH(r.d) : '') + (r.link ? ' <a href="' + escH(r.link) + '" target="_blank" rel="noopener">open</a>' : '');
+  yc.textContent = r.y;
+  const ov = OV[t.id], shown = yearFor(t.id);
+  const auto = (YEARS[t.id] && YEARS[t.id].y) || spotifyYear(t.d);
+  const relTxt = r.rel ? '<small>MusicBrainz first release: ' + escH(r.rel) + (r.d ? ' · ' + escH(r.d) : '') + '</small>' : '';
+  if(ov && ov === r.y && auto !== r.y){
+    act.innerHTML = '<button class="btn ghost" id="mbUndo">Undo: back to ' + (auto || 'the automatic year') + '</button>' + relTxt;
+    $('#mbUndo').onclick = () => setOverride(t, null);
+  }else if(shown === r.y){
+    act.innerHTML = '<small class="ok">✓ MusicBrainz agrees: ' + r.y + '</small>';
+  }else{
+    act.innerHTML = '<button class="btn amber" id="useMB">Use MusicBrainz year: ' + r.y + '</button>' + relTxt;
+    $('#useMB').onclick = () => setOverride(t, r.y);
+  }
+}
+
 function qrSvg(text){ const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
 
 /* ============================== Spotify year check: instant per song, optional pre-check ============================== */
@@ -3237,14 +3377,19 @@ function renderPlayed(){
   $('#delGameBtn').style.display = v.archived ? '' : 'none';
   $('#copyPlayedBtn').disabled = $('#csvPlayedBtn').disabled = !v.log.length;
   $('#playedList').innerHTML = v.log.map((e, i) => ({ e, n: i + 1 })).reverse().map(({ e, n }) => {
-    if(e.id === hiddenId) return '<div class="pr hidden"><span class="pn">' + n + '</span><span class="py">?</span><div class="pt"><b>Playing now</b><small>Shown here once you reveal it</small></div></div>';
+    if(e.id === hiddenId) return '<div class="pr hidden cur" data-cur="1"><span class="pn">' + n + '</span><span class="py">?</span><div class="pt"><b>Playing now</b><small>Tap to hear it again from the start</small></div><span class="tag now">▶</span></div>';
     const y = v.archived ? e.y : (yearFor(e.id) || e.y);
     const col = y ? BK[decade(y)].color : '#8B8497';
+    if(!v.archived && RUN && e.id === RUN.cur && RUN.phase === 'revealed')
+      return '<div class="pr cur" data-cur="1"><span class="pn">' + n + '</span><span class="py" style="background:' + col + '">' + (y || '…') + '</span>' +
+        '<div class="pt"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + ' · tap to go back to it</small></div><span class="tag now">now</span></div>';
     return '<div class="pr' + (e.st === 'skipped' ? ' skipped' : '') + '"><span class="pn">' + n + '</span>' +
       '<span class="py" style="background:' + col + '">' + (y || '…') + '</span>' +
       '<a class="pt" href="https://open.spotify.com/track/' + escH(e.id) + '" target="_blank" rel="noopener"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + '</small></a>' +
       (e.st === 'skipped' ? '<span class="tag">skipped</span>' : '') + '</div>';
-  }).join('');
+  }).join('') + (!v.archived && RUN && RUN.cur && v.log.length > 1
+    ? '<p class="muted" style="font-size:12px;margin-top:10px">Tapping an earlier song opens it in Spotify, which stops the game song. Come back and tap the highlighted song to return to it.</p>' : '');
+  $('#playedList').querySelectorAll('[data-cur]').forEach(el => el.onclick = backToGameSong);
 }
 function playedRows(){
   const v = playedView();
@@ -3379,6 +3524,7 @@ function wire(){
   $('#pauseBtn').onclick = togglePause; $('#pause2Btn').onclick = togglePause;
   $('#restartBtn').onclick = restart;
   $('#retryBtn').onclick = startPlayback;
+  $('#driftBtn').onclick = backToGameSong;
   document.addEventListener('keydown', e => {
     if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || document.querySelector('.overlay.on') || !RUN) return;
     const blur = () => { if(document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); };
