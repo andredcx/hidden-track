@@ -166,6 +166,9 @@
   .linkbtn{background:var(--amber);color:#1b1030;border:0;border-radius:999px;padding:4px 12px;font-weight:800;font-size:13px;margin-left:4px}
   .searching{color:var(--cyan);animation:blink 1s ease-in-out infinite}
   @keyframes blink{50%{opacity:.35}}
+  .memsec{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+  .memsec h3{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+  .memsec label.tog{display:flex;justify-content:space-between;align-items:center;background:var(--bg2);padding:12px 14px;border-radius:12px;margin:6px 0;font-size:15px}
   /* played list */
   .playedhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
   .playedhead h2{margin:0;font-size:21px}
@@ -281,6 +284,19 @@
         <button class="btn ghost small" id="newRunBtn">New game</button>
         <button class="btn ghost small" id="csvBtn">Year list (CSV, spoilers)</button>
       </div>
+    </div>
+    <div class="memsec">
+      <h3>Memory</h3>
+      <p class="muted" id="memInfo" style="font-size:14px;margin:4px 0 8px"></p>
+      <label class="tog">Skip songs played in earlier games <input type="checkbox" id="optSkipPlayed"></label>
+      <div class="tools" style="margin-top:8px">
+        <button class="btn small" id="memSaveBtn">Save memory file</button>
+        <button class="btn ghost small" id="memLoadBtn">Load memory or year file</button>
+        <button class="btn ghost small" id="memResetBtn">Reset played songs…</button>
+      </div>
+      <input type="file" id="memFile" accept=".csv,.tsv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none">
+      <p id="memMsg" style="font-size:13px;margin:10px 0 0"></p>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">The memory is kept on this device and works across all playlists: the same song in another playlist or on another album is recognised by title and artist, even if they don't match exactly. Save a memory file now and then as a backup, or to move it to another phone or laptop. You can also load an Excel or CSV file with your own years (columns: title, artist, year).</p>
     </div>
   </section>
 
@@ -2789,7 +2805,8 @@ async function fetchPlaylist(id, onProgress){
 }
 
 /* ============================== year (Spotify data only) ============================== */
-const fold = s => (s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+const FOLD_MAP = { 'ł':'l', 'Ł':'L', 'ø':'o', 'Ø':'O', 'đ':'d', 'Đ':'D', 'ß':'ss', 'æ':'ae', 'Æ':'AE', 'œ':'oe', 'Œ':'OE' };
+const fold = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁøØđĐßæÆœŒ]/g, ch => FOLD_MAP[ch]);
 function norm(s){
   return fold(s).toLowerCase().replace(/&/g, ' and ').replace(/[’'`´]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
@@ -2946,7 +2963,8 @@ function loadCaches(){
   }
 }
 function bucketOf(t){
-  if(OV[t.id]) return { b: decade(OV[t.id]), pending:false };
+  const uy = OV[t.id] || memY(t.id);
+  if(uy) return { b: decade(uy), pending:false };
   const r = YEARS[t.id];
   if(r) return { b: (!r.y || r.c === 'check') ? 'unsure' : decade(r.y), pending:false };
   const y = spotifyYear(t.d);
@@ -2954,7 +2972,7 @@ function bucketOf(t){
 }
 function freshRun(){ const en = {}; BUCKETS.forEach(b => en[b.k] = true); return { used: [], enabled: en, cur:null, curB:null, phase:'idle', log: [], started: null }; }
 // Every song dealt in this game, in order: { id, t, a, y, st: playing | revealed | skipped, ts }
-const yearFor = id => OV[id] || (YEARS[id] && YEARS[id].y) || (trackById(id) && spotifyYear(trackById(id).d)) || null;
+const yearFor = id => OV[id] || memY(id) || (YEARS[id] && YEARS[id].y) || (trackById(id) && spotifyYear(trackById(id).d)) || null;
 const logFind = id => RUN && RUN.log ? RUN.log.find(e => e.id === id) : null;
 function ensureLog(){
   if(RUN.log) return;
@@ -2964,24 +2982,374 @@ function ensureLog(){
 function saveRun(){ if(PL) LS.set('run_' + PL.id, RUN); }
 const trackById = id => PL && PL.tracks.find(t => t.id === id);
 function eligible(){
-  const used = new Set(RUN.used);
-  return PL.tracks.filter(t => !used.has(t.id) && RUN.enabled[bucketOf(t).b] !== false);
+  const used = new Set(RUN.used), skip = skipPlayed();
+  return PL.tracks.filter(t => !used.has(t.id) && !(skip && playedBefore(t)) && RUN.enabled[bucketOf(t).b] !== false);
 }
 function randInt(n){ const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
 function counts(){
   const c = {}; BUCKETS.forEach(b => c[b.k] = { used:0, avail:0, pend:0 });
-  const used = new Set(RUN.used);
+  const used = new Set(RUN.used), skip = skipPlayed();
   for(const t of PL.tracks){
     if(t.id === RUN.cur && RUN.curB){
       // the song now playing stays where it was when it was dealt, so the chart can't give it away
       const s = RUN.curB; s.pending ? c[s.b].pend++ : c[s.b].avail++; continue;
     }
     const { b, pending } = bucketOf(t);
-    if(used.has(t.id)) c[b].used++;
+    if(used.has(t.id) || (skip && playedBefore(t))) c[b].used++;
     else if(pending) c[b].pend++;
     else c[b].avail++;
   }
   return c;
+}
+
+/* ============================== song memory (kept across playlists and games) ============================== */
+// One entry per song, keyed by artist + title, so the same song in another playlist or on another album is recognised.
+// { t: title, a: artists, y: your year, ys: 'you' | 'musicbrainz' | 'import', p: times dealt, lp: last dealt (ms), ids: [Spotify track ids] }
+let MEM = {}, MEMIDX = {}, memWarn = false;
+const songKey = (title, artist) => normArtist(artist || '') + '|' + norm(cleanTitle(title || ''));
+const coreTitle = s => norm(cleanTitle(s || '').replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*$/, ''));
+function loadMem(){ MEM = LS.get('mem', {}) || {}; }
+function saveMem(){
+  if(LS.set('mem', MEM)){ memWarn = false; return true; }
+  // storage full: drop cached track lists of other playlists (they reload from Spotify) and try again
+  LS.get('recent', []).forEach(r => { if(!PL || r.id !== PL.id) LS.del('pl_' + r.id); });
+  if(LS.set('mem', MEM)){ memWarn = false; return true; }
+  memWarn = true; return false;
+}
+function lev(a, b){
+  if(a === b) return 0;
+  const m = a.length, n = b.length;
+  if(!m) return n; if(!n) return m;
+  let prev = new Array(n + 1), cur = new Array(n + 1);
+  for(let j = 0; j <= n; j++) prev[j] = j;
+  for(let i = 1; i <= m; i++){
+    cur[0] = i; const ca = a.charCodeAt(i - 1);
+    for(let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1));
+    const tmp = prev; prev = cur; cur = tmp;
+  }
+  return prev[n];
+}
+function sim(a, b){
+  if(a === b) return 1;
+  if(!a || !b) return 0;
+  const m = Math.max(a.length, b.length);
+  if(Math.abs(a.length - b.length) / m > 0.4) return 0;
+  return 1 - lev(a, b) / m;
+}
+function artistMatch(x, y){
+  if(!x || !y) return 0;
+  if(x === y) return 1;
+  if(x.length > 3 && y.length > 3 && (x.includes(y) || y.includes(x))) return 0.9;
+  return sim(x, y);
+}
+// Finds the memory entry for a song: by Spotify id, exact title+artist, or a close match
+// (similar artist and title ≥ 85% alike, or the same title once brackets and "- Remastered"-style suffixes are removed).
+function makeMatcher(){
+  const byId = {}, byArtist = {}, byCore = {};
+  for(const k in MEM){
+    const e = MEM[k];
+    (e.ids || []).forEach(id => { byId[id] = k; });
+    const a = k.slice(0, k.indexOf('|'));
+    (byArtist[a] = byArtist[a] || []).push(k);
+    const c = coreTitle(e.t); if(c) (byCore[c] = byCore[c] || []).push(k);
+  }
+  const artistKeys = Object.keys(byArtist), aCache = {};
+  return (title, artists, id) => {
+    if(id && byId[id]) return byId[id];
+    artists = (artists || []).filter(Boolean);
+    const k = songKey(title, artists[0] || '');
+    if(MEM[k]) return k;
+    const kt = norm(cleanTitle(title)), kc = coreTitle(title);
+    if(!kt) return null;
+    if(!artists.length){ const c = byCore[kc]; return c && c.length === 1 ? c[0] : null; }   // no artist given: only an unambiguous title
+    const cand = new Set();
+    for(const a of artists){
+      const na = normArtist(a);
+      if(!(na in aCache)) aCache[na] = artistKeys.filter(ak => ak === '' || artistMatch(ak, na) >= 0.8);
+      aCache[na].forEach(x => cand.add(x));
+    }
+    let best = null, bestS = 0;
+    const nums = x => (x.match(/\d+/g) || []).join(' ');
+    const need = kt.length <= 6 ? 1 : kt.length <= 12 ? 0.9 : 0.85;   // short titles must match (almost) exactly
+    for(const ak of cand) for(const mk of byArtist[ak]){
+      const mt = mk.slice(mk.indexOf('|') + 1);
+      if(nums(mt) !== nums(kt)) continue;   // "Song 2" is not "Song 23"
+      let sc = sim(mt, kt);
+      if(sc < need && kc && coreTitle(MEM[mk].t) === kc) sc = need;
+      if(ak === '') sc -= 0.1;          // entries without an artist need an almost identical title
+      if(sc >= need && sc > bestS){ best = mk; bestS = sc; }
+    }
+    return best;
+  };
+}
+function resolveMemory(){
+  MEMIDX = {};
+  if(!PL) return;
+  const find = makeMatcher();
+  for(const t of PL.tracks){ const k = find(t.t, t.a, t.id); if(k) MEMIDX[t.id] = k; }
+}
+const memOf = id => { const k = MEMIDX[id]; return k ? MEM[k] : null; };
+const memY = id => { const e = memOf(id); return (e && e.y) || null; };
+function memEntryFor(t){
+  let k = MEMIDX[t.id];
+  if(!k || !MEM[k]){
+    k = songKey(t.t, t.a[0]);
+    if(!MEM[k]) MEM[k] = { t: t.t, a: t.a.join(', '), p: 0, ids: [] };
+    MEMIDX[t.id] = k;
+  }
+  const e = MEM[k];
+  e.ids = e.ids || [];
+  if(!e.ids.includes(t.id)){ e.ids.push(t.id); if(e.ids.length > 6) e.ids.shift(); }
+  return e;
+}
+function memPlayed(t){ const e = memEntryFor(t); e.p = (e.p || 0) + 1; e.lp = Date.now(); saveMem(); }
+function memSetYear(t, y, src){
+  const e = memEntryFor(t);
+  if(y){ e.y = y; e.ys = src || 'you'; } else { delete e.y; delete e.ys; }
+  saveMem();
+}
+const skipPlayed = () => LS.get('skipPlayed', true);
+const playedBefore = t => { const e = memOf(t.id); return !!(e && e.p > 0); };
+// One-off: move played songs and corrections saved by earlier versions into the memory.
+function migrateToMemory(){
+  if(LS.get('memv', 0) >= 1) return;
+  const add = (e, ts) => {
+    if(!e || !e.t) return;
+    const k = songKey(e.t, String(e.a || '').split(', ')[0]);
+    const m = MEM[k] || (MEM[k] = { t: e.t, a: e.a || '', p: 0, ids: [] });
+    m.p = (m.p || 0) + 1; m.lp = Math.max(m.lp || 0, e.ts || ts || Date.now());
+    m.ids = m.ids || []; if(e.id && !m.ids.includes(e.id)) m.ids.push(e.id);
+  };
+  const known = {};
+  for(let i = 0; i < localStorage.length; i++){
+    const k = localStorage.key(i);
+    try{
+      if(k && k.startsWith('h2_run_')){ const r = JSON.parse(localStorage.getItem(k)); ((r && r.log) || []).forEach(e => add(e)); }
+      else if(k && k.startsWith('h2_pl_')){ const pl = JSON.parse(localStorage.getItem(k)); ((pl && pl.tracks) || []).forEach(t => { known[t.id] = t; }); }
+    }catch{}
+  }
+  (LS.get('games', []) || []).forEach(g => (g.log || []).forEach(e => add(e, g.end)));
+  for(const id of Object.keys(OV)){
+    const t = known[id]; if(!t) continue;
+    const k = songKey(t.t, t.a[0]);
+    const m = MEM[k] || (MEM[k] = { t: t.t, a: t.a.join(', '), p: 0, ids: [] });
+    m.y = OV[id]; m.ys = 'you'; m.ids = m.ids || []; if(!m.ids.includes(id)) m.ids.push(id);
+    delete OV[id]; LS.del('ov_' + id);
+  }
+  saveMem(); LS.set('memv', 1);
+}
+
+/* ---------- memory file: save (CSV) and load (CSV or Excel) ---------- */
+const csvCell = x => { const v = String(x == null ? '' : x); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const toCSV = rows => '\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
+async function saveFile(text, name){
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  if(/iPhone|iPad|Android/i.test(navigator.userAgent) && navigator.canShare){
+    try{
+      const f = new File([blob], name, { type: 'text/csv' });
+      if(navigator.canShare({ files: [f] })){ await navigator.share({ files: [f], title: name }); return true; }
+    }catch(e){ if(e && e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  return true;
+}
+function autoYearOfEntry(e){
+  for(const id of (e.ids || [])){ if(YEARS[id] && YEARS[id].y) return YEARS[id].y; const t = trackById(id); if(t && spotifyYear(t.d)) return spotifyYear(t.d); }
+  return null;
+}
+function exportMemory(){
+  const SRC = { you: 'you', musicbrainz: 'MusicBrainz', import: 'file' };
+  const rows = [['Title','Artist','Your year','Automatic year','Year source','Times played','Last played','Spotify link']];
+  const keys = Object.keys(MEM).sort((x, y) => x.localeCompare(y));
+  for(const k of keys){
+    const e = MEM[k], ids = e.ids || [], id = ids[ids.length - 1];
+    rows.push([e.t, e.a, e.y || '', autoYearOfEntry(e) || '', e.y ? (SRC[e.ys] || 'you') : '', e.p || 0,
+      e.lp ? new Date(e.lp).toISOString().slice(0, 10) : '', id ? 'https://open.spotify.com/track/' + id : '']);
+  }
+  return saveFile(toCSV(rows), 'Hidden Track memory ' + new Date().toISOString().slice(0, 10) + '.csv');
+}
+function parseCSV(text){
+  text = String(text || '').replace(/^\ufeff/, '');
+  const first = text.split(/\r?\n/, 1)[0] || '';
+  const delim = ['\t', ';', ','].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cell = '', q = false;
+  for(let i = 0; i < text.length; i++){
+    const ch = text[i];
+    if(q){ if(ch === '"'){ if(text[i + 1] === '"'){ cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if(ch === '"' && cell === '') q = true;
+    else if(ch === delim){ row.push(cell); cell = ''; }
+    else if(ch === '\n' || ch === '\r'){ if(ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if(cell !== '' || row.length){ row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim() !== ''));
+}
+// Minimal .xlsx reader (first sheet only), using the browser's built-in unzip.
+async function readXlsx(buf){
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for(let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  if(eocd < 0) throw new Error('This doesn\'t look like an Excel (.xlsx) file.');
+  const n = dv.getUint16(eocd + 10, true); let pos = dv.getUint32(eocd + 16, true);
+  const files = {}, dec = new TextDecoder();
+  for(let i = 0; i < n; i++){
+    if(dv.getUint32(pos, true) !== 0x02014b50) break;
+    const method = dv.getUint16(pos + 10, true), csize = dv.getUint32(pos + 20, true), nlen = dv.getUint16(pos + 28, true),
+      elen = dv.getUint16(pos + 30, true), clen = dv.getUint16(pos + 32, true), lho = dv.getUint32(pos + 42, true);
+    files[dec.decode(u8.subarray(pos + 46, pos + 46 + nlen))] = { method, csize, lho };
+    pos += 46 + nlen + elen + clen;
+  }
+  const read = async name => {
+    const f = files[name]; if(!f) return null;
+    const start = f.lho + 30 + dv.getUint16(f.lho + 26, true) + dv.getUint16(f.lho + 28, true);
+    const data = u8.subarray(start, start + f.csize);
+    if(f.method === 0) return dec.decode(data);
+    if(typeof DecompressionStream === 'undefined') throw new Error('This browser can\'t open Excel files. In Excel, save the sheet as CSV and load that instead.');
+    const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    return dec.decode(out);
+  };
+  const xml = str => new DOMParser().parseFromString(str, 'application/xml');
+  const tags = (d, name) => Array.from(d.getElementsByTagNameNS('*', name));
+  let sheet = 'xl/worksheets/sheet1.xml';
+  try{
+    const wb = xml(await read('xl/workbook.xml')), rels = xml(await read('xl/_rels/workbook.xml.rels'));
+    const first = tags(wb, 'sheet')[0];
+    const rid = first && (first.getAttribute('r:id') || first.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+    const rel = tags(rels, 'Relationship').find(r => r.getAttribute('Id') === rid);
+    if(rel){ const tg = rel.getAttribute('Target').replace(/^\//, ''); sheet = tg.startsWith('xl/') ? tg : 'xl/' + tg; }
+  }catch{}
+  const ssx = await read('xl/sharedStrings.xml');
+  const ss = ssx ? tags(xml(ssx), 'si').map(si => tags(si, 't').map(t => t.textContent).join('')) : [];
+  const sx = await read(sheet);
+  if(!sx) throw new Error('Couldn\'t find a sheet in this Excel file.');
+  const colIndex = ref => { const m = String(ref || '').match(/^([A-Z]+)/); if(!m) return null; let c = 0; for(const ch of m[1]) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+  const rows = [];
+  for(const r of tags(xml(sx), 'row')){
+    const row = [];
+    for(const c of tags(r, 'c')){
+      const ci = colIndex(c.getAttribute('r')), col = ci == null ? row.length : ci;
+      const type = c.getAttribute('t'), v = tags(c, 'v')[0];
+      let val = '';
+      if(type === 's') val = ss[parseInt(v && v.textContent, 10)] || '';
+      else if(type === 'inlineStr') val = tags(c, 't').map(t => t.textContent).join('');
+      else val = v ? v.textContent : '';
+      row[col] = val;
+    }
+    rows.push(Array.from(row, x => x == null ? '' : String(x)));
+  }
+  return rows.filter(r => r.some(c => c.trim() !== ''));
+}
+// A year from a cell: "1984", "1984-10-19", "19.10.1984", or an Excel date number.
+function cellYear(v){
+  const str = String(v == null ? '' : v).trim();
+  if(!str) return null;
+  if(/^\d+(\.\d+)?$/.test(str)){
+    const num = parseFloat(str);
+    if(Number.isInteger(num) && num > 1900 && num <= THIS_YEAR + 1) return num;
+    if(num > 3000 && num < 80000){ const y = new Date(Date.UTC(1899, 11, 30) + Math.round(num) * 86400000).getUTCFullYear(); return y > 1900 && y <= THIS_YEAR + 1 ? y : null; }
+    return null;
+  }
+  const m = str.match(/(?:^|\D)((?:19|20)\d{2})(?:\D|$)/);
+  if(m){ const y = +m[1]; return y > 1900 && y <= THIS_YEAR + 1 ? y : null; }
+  return null;
+}
+// Turns sheet rows into songs. Works with this app's own files, Exportify-style Spotify exports, or a simple title / artist / year sheet.
+function rowsToRecords(rows){
+  if(!rows.length) return [];
+  const h = rows[0].map(x => fold(String(x)).toLowerCase().trim());
+  const find = re => h.findIndex(x => re.test(x));
+  let iT = find(/^(title|song|track|track name|song name|name|tytul|utwor|piosenka|nazwa|nazwa utworu)$/);
+  if(iT < 0) iT = find(/title|tytul|track name|song/);
+  let iA = find(/^(artist|artists|artist name|artist name\(s\)|artist names|wykonawca|wykonawcy|artysta|zespol)$/);
+  if(iA < 0) iA = h.findIndex(x => /artist|wykonaw|artyst|zespol|band|performer/.test(x) && !/uri|id$/.test(x));
+  const iYmine = find(/^(your year|twoj rok|your correction|correction|korekta|moj rok)$/);
+  let iY = find(/^(year|rok|release year|rok wydania)$/);
+  if(iY < 0) iY = h.findIndex(x => /year used|final year|^year\b|^rok\b/.test(x) && !/automatic|auto/.test(x));
+  if(iY < 0) iY = find(/release date|data wydania|album date/);
+  let iP = find(/times played|^played$|zagran|odtworz|^status$|in this game/);
+  let iL = h.findIndex(x => /spotify|link|uri|url/.test(x) && !/artist|album/.test(x));
+  let body = rows;
+  if(iT >= 0) body = rows.slice(1);
+  else {
+    // no header row: guess the columns from their contents
+    const sample = rows.slice(0, 60), ncol = Math.max(...sample.map(r => r.length));
+    const score = fn => Array.from({ length: ncol }, (_, c) => sample.filter(r => fn(r[c])).length);
+    const best = arr => { const mx = Math.max(...arr); return mx > 0 ? arr.indexOf(mx) : -1; };
+    iY = best(score(v => cellYear(v) && String(v).trim().length <= 10));
+    iL = best(score(v => /spotify\.com\/track\/|spotify:track:/.test(v || '')));
+    const textCols = score(v => v && isNaN(v) && !/spotify/.test(v)).map((sc, c) => [sc, c]).filter(([sc, c]) => sc > 0 && c !== iY && c !== iL).map(x => x[1]);
+    iT = textCols.length ? textCols[0] : -1; iA = textCols.length > 1 ? textCols[1] : -1; iP = -1;
+  }
+  const played = v => {
+    const x = fold(String(v == null ? '' : v)).toLowerCase().trim();
+    if(!x) return 0;
+    if(/^\d+$/.test(x)) return parseInt(x, 10);
+    return /^(yes|tak|x|true|used|revealed|skipped|played|zagrane|now playing)$/.test(x) ? 1 : 0;
+  };
+  const out = [];
+  for(const r of body){
+    const title = iT >= 0 ? String(r[iT] || '').trim() : '';
+    const artist = iA >= 0 ? String(r[iA] || '').trim() : '';
+    const idm = String(iL >= 0 ? r[iL] || '' : '').match(/track[\/:]([A-Za-z0-9]{22})/);
+    if(!title) continue;
+    const yMine = iYmine >= 0 ? cellYear(r[iYmine]) : null;
+    const y = yMine || (iY >= 0 ? cellYear(r[iY]) : null);
+    out.push({ title, artist, artists: artist ? artist.split(/\s*(?:,|;|&|\bfeat\.?|\bft\.?|\bfeaturing)\s*/i).filter(Boolean) : [],
+      y, p: iP >= 0 ? played(r[iP]) : 0, id: idm ? idm[1] : null });
+  }
+  return out;
+}
+function importRecords(recs){
+  const find = makeMatcher(), touched = new Set();
+  let years = 0, played = 0, added = 0;
+  for(const r of recs){
+    let k = find(r.title, r.artists, r.id);
+    if(!k){
+      k = songKey(r.title, r.artists[0] || '');
+      if(!MEM[k]){ MEM[k] = { t: r.title, a: r.artist, p: 0, ids: [] }; added++; }
+    }
+    const e = MEM[k];
+    e.ids = e.ids || [];
+    if(r.id && !e.ids.includes(r.id)) e.ids.push(r.id);
+    if(r.y){ e.y = r.y; e.ys = 'import'; years++; }
+    if(r.p && (e.p || 0) < r.p){ e.p = r.p; e.lp = e.lp || Date.now(); played++; }
+    touched.add(k);
+  }
+  const saved = saveMem();
+  resolveMemory();
+  const inPl = PL ? PL.tracks.filter(t => touched.has(MEMIDX[t.id])).length : 0;
+  return { rows: recs.length, years, played, added, inPl, saved };
+}
+async function handleImport(file){
+  const box = $('#memMsg');
+  box.innerHTML = '<span class="muted">Reading ' + escH(file.name) + '…</span>';
+  try{
+    let rows;
+    if(/\.xlsx$/i.test(file.name) || /spreadsheetml/.test(file.type)) rows = await readXlsx(await file.arrayBuffer());
+    else if(/\.(xls|numbers|ods)$/i.test(file.name)) throw new Error('This file type isn\'t supported. Save it as .xlsx or CSV and load that.');
+    else rows = parseCSV(await file.text());
+    const recs = rowsToRecords(rows);
+    if(!recs.length) throw new Error('No songs found. The file needs a title column, ideally with artist and year columns too.');
+    const r = importRecords(recs);
+    box.innerHTML = '<span class="ok">✓ Loaded ' + fmt(r.rows) + ' songs from ' + escH(file.name) + ': ' + fmt(r.years) + ' years and ' + fmt(r.played) + ' played songs added to the memory.' +
+      (PL ? ' ' + fmt(r.inPl) + ' of them are in this playlist.' : '') + (r.added ? ' Songs not in this playlist are kept for other playlists.' : '') + '</span>' +
+      (r.saved ? '' : '<br><span class="err">This device\'s storage is full, so not everything could be kept.</span>');
+    if(RUN && RUN.phase === 'revealed') renderAnswer();
+    renderDeck(); renderPlay();
+  }catch(e){ box.innerHTML = '<span class="err">' + escH(e.message) + '</span>'; }
+}
+function renderMemory(){
+  const all = Object.values(MEM);
+  let txt = 'Across all playlists: ' + fmt(all.filter(e => e.p > 0).length) + ' songs played, ' + fmt(all.filter(e => e.y).length) + ' with your own year.';
+  if(PL){
+    const inPl = PL.tracks.map(t => memOf(t.id)).filter(Boolean);
+    txt += ' In this playlist: ' + fmt(inPl.filter(e => e.p > 0).length) + ' played before, ' + fmt(inPl.filter(e => e.y).length) + ' with your year.';
+  }
+  $('#memInfo').innerHTML = escH(txt) + (memWarn ? '<br><span class="err">This device\'s storage is full. Save a memory file now.</span>' : '');
+  $('#optSkipPlayed').checked = skipPlayed();
+  $('#memResetBtn').style.display = PL ? '' : 'none';
 }
 
 /* ============================== playback (Spotify Connect) ============================== */
@@ -3099,12 +3467,13 @@ function nextSong(){
   if(!pool.length){
     RUN.cur = null; RUN.curB = null; RUN.phase = 'idle'; saveRun();
     renderPlay(); renderDeck();
-    $('#idleErr').textContent = 'No songs left in the selected decades. Start a new game or tick more decades in the Deck tab.';
+    $('#idleErr').textContent = 'No songs left in the selected decades.' + (skipPlayed() ? ' Songs from earlier games are being skipped; untick that under Deck → Memory, or use "Reset played songs".' : ' Start a new game or tick more decades in the Deck tab.');
     return;
   }
   const pick = pool[randInt(pool.length)];
   RUN.used.push(pick.id); RUN.cur = pick.id; RUN.curB = bucketOf(pick); RUN.phase = 'playing';
   RUN.log.push({ id: pick.id, t: pick.t, a: pick.a.join(', '), y: null, st: 'playing', ts: Date.now() });
+  memPlayed(pick);
   if(!RUN.started) RUN.started = Date.now();
   saveRun();
   renderPlay(); renderDeck();
@@ -3125,8 +3494,9 @@ async function reveal(){
   if(RUN.cur === id) renderAnswer();
   renderPlayed();
 }
-function setOverride(t, y){
-  if(y){ OV[t.id] = y; LS.set('ov_' + t.id, y); } else { delete OV[t.id]; LS.del('ov_' + t.id); }
+function setOverride(t, y, src){
+  memSetYear(t, y, src || 'you');
+  delete OV[t.id]; LS.del('ov_' + t.id);
   const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
   renderAnswer(); renderDeck();
 }
@@ -3134,11 +3504,11 @@ function renderAnswer(){
   const t = trackById(RUN.cur); if(!t) return;
   const A = spotifyYear(t.d);
   const r = YEARS[t.id] || { y: A, c: 'check', why: 'Couldn\'t look for earlier releases, so this is the album date.', a: A, ad: t.d };
-  const ov = OV[t.id], year = ov || r.y;
+  const ov = OV[t.id] || memY(t.id), year = ov || r.y;
   const b = year ? BK[decade(year)] : BK.unsure;
   const conf = ov ? 'user' : r.c;
-  const mbr = MB[t.id] || LS.get('mb_' + t.id, null);
-  const badge = { user: '<span class="badge b-user">' + (mbr && mbr.y === ov ? 'MusicBrainz year' : 'Your correction') + '</span>',
+  const me = memOf(t.id), ys = me && me.y ? me.ys : 'you';
+  const badge = { user: '<span class="badge b-user">' + (ys === 'musicbrainz' ? 'MusicBrainz year' : ys === 'import' ? 'Year from your file' : 'Your correction') + '</span>',
     ok:'<span class="badge b-verified">✓ Year looks right</span>',
     check:'<span class="badge b-check">⚠ Worth a quick check</span>' }[conf];
   const g = 'https://www.google.com/search?q=' + encodeURIComponent('"' + cleanTitle(t.t) + '" ' + (t.a[0] || '') + ' release year');
@@ -3209,7 +3579,7 @@ function showMB(t, r){
   if(!r.y){ info.textContent = 'Not found on MusicBrainz'; yc.textContent = '—'; act.innerHTML = '<small>Not found on MusicBrainz.</small>'; return; }
   info.innerHTML = escH(r.rel || 'first release') + (r.d ? ' · ' + escH(r.d) : '') + (r.link ? ' <a href="' + escH(r.link) + '" target="_blank" rel="noopener">open</a>' : '');
   yc.textContent = r.y;
-  const ov = OV[t.id], shown = yearFor(t.id);
+  const ov = OV[t.id] || memY(t.id), shown = yearFor(t.id);
   const auto = (YEARS[t.id] && YEARS[t.id].y) || spotifyYear(t.d);
   const relTxt = r.rel ? '<small>MusicBrainz first release: ' + escH(r.rel) + (r.d ? ' · ' + escH(r.d) : '') + '</small>' : '';
   if(ov && ov === r.y && auto !== r.y){
@@ -3219,7 +3589,7 @@ function showMB(t, r){
     act.innerHTML = '<small class="ok">✓ MusicBrainz agrees: ' + r.y + '</small>';
   }else{
     act.innerHTML = '<button class="btn amber" id="useMB">Use MusicBrainz year: ' + r.y + '</button>' + relTxt;
-    $('#useMB').onclick = () => setOverride(t, r.y);
+    $('#useMB').onclick = () => setOverride(t, r.y, 'musicbrainz');
   }
 }
 
@@ -3303,6 +3673,7 @@ let deckQueued = false;
 function scheduleDeck(){ if(deckQueued) return; deckQueued = true; setTimeout(() => { deckQueued = false; renderDeck(); }, 500); }
 function renderDeck(){
   updateRecent();
+  renderMemory();
   if(!PL){ $('#dash').style.display = 'none'; $('#dashEmpty').style.display = ''; renderPlayed(); return; }
   $('#dash').style.display = ''; $('#dashEmpty').style.display = 'none';
   $('#plName').textContent = PL.name;
@@ -3310,7 +3681,7 @@ function renderDeck(){
   const skippedTxt = [sk.duplicates && pl(sk.duplicates, 'duplicate'), sk.local && pl(sk.local, 'local file'), sk.unavailable && sk.unavailable + ' not playable in your country', sk.other && sk.other + ' podcast/other'].filter(Boolean).join(', ');
   $('#plOwner').textContent = (PL.owner ? 'by ' + PL.owner + ' · ' : '') + fmt(PL.tracks.length) + ' playable songs' + (skippedTxt ? ' (left out: ' + skippedTxt + ')' : '');
   const c = counts();
-  const usedN = RUN.used.length - (RUN.cur ? 1 : 0);
+  const usedN = BUCKETS.reduce((n, b) => n + c[b.k].used, 0);
   const unsure = c.unsure.used + c.unsure.avail + c.unsure.pend;
   $('#stats').innerHTML =
     '<div class="stat"><b>' + fmt(PL.tracks.length) + '</b><small>songs</small></div>' +
@@ -3356,6 +3727,11 @@ function archiveGame(){
 const when = ts => new Date(ts).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
 function playedView(){
   const sel = $('#gameSel').value;
+  if(sel === '__mem'){
+    const log = Object.values(MEM).filter(e => e.p > 0).sort((a, b) => (a.lp || 0) - (b.lp || 0))
+      .map(e => { const ids = e.ids || []; return { id: ids[ids.length - 1] || '', t: e.t, a: e.a, y: e.y || autoYearOfEntry(e), st: 'revealed', p: e.p }; });
+    return { archived:true, mem:true, log, name: 'All songs ever played', start: null };
+  }
   if(sel){ const g = LS.get('games', []).find(x => x.id === sel); if(g) return { archived:true, g, log: g.log, name: g.pl, start: g.start }; }
   if(RUN && RUN.log) return { archived:false, log: RUN.log, name: PL ? PL.name : '', start: RUN.started };
   return { archived:false, log: [], name: PL ? PL.name : '', start: null };
@@ -3365,16 +3741,20 @@ function renderPlayed(){
   const games = LS.get('games', []);
   const keep = $('#gameSel').value;
   const cur = (RUN && RUN.log) ? RUN.log.length : 0;
+  const memN = Object.values(MEM).filter(e => e.p > 0).length;
   const opts = '<option value="">This game' + (PL ? ' · ' + escH(PL.name) : '') + ' (' + cur + ')</option>' +
+    '<option value="__mem">All songs ever played, every playlist (' + memN + ')</option>' +
     games.map(g => '<option value="' + g.id + '">' + escH(when(g.start)) + ' · ' + escH(g.pl) + ' (' + g.log.length + ')</option>').join('');
-  if($('#gameSel').innerHTML !== opts){ $('#gameSel').innerHTML = opts; $('#gameSel').value = games.some(g => g.id === keep) ? keep : ''; }
+  if($('#gameSel').innerHTML !== opts){ $('#gameSel').innerHTML = opts; $('#gameSel').value = (keep === '__mem' || games.some(g => g.id === keep)) ? keep : ''; }
   const v = playedView();
   const hiddenId = !v.archived && RUN && RUN.phase === 'playing' ? RUN.cur : null;
   const rev = v.log.filter(e => e.st === 'revealed').length, sk = v.log.filter(e => e.st === 'skipped').length;
-  $('#playedSummary').textContent = v.log.length
+  $('#playedSummary').textContent = v.mem
+    ? fmt(v.log.length) + ' songs played across all games and playlists, newest first. Download saves the full memory file.'
+    : v.log.length
     ? v.log.length + ' song' + (v.log.length === 1 ? '' : 's') + ' · ' + rev + ' revealed · ' + sk + ' skipped' + (v.start ? ' · started ' + when(v.start) : '')
     : (v.archived ? 'Empty game.' : 'No songs played in this game yet. Each song you play is added here with its year.');
-  $('#delGameBtn').style.display = v.archived ? '' : 'none';
+  $('#delGameBtn').style.display = v.archived && !v.mem ? '' : 'none';
   $('#copyPlayedBtn').disabled = $('#csvPlayedBtn').disabled = !v.log.length;
   $('#playedList').innerHTML = v.log.map((e, i) => ({ e, n: i + 1 })).reverse().map(({ e, n }) => {
     if(e.id === hiddenId) return '<div class="pr hidden cur" data-cur="1"><span class="pn">' + n + '</span><span class="py">?</span><div class="pt"><b>Playing now</b><small>Tap to hear it again from the start</small></div><span class="tag now">▶</span></div>';
@@ -3385,7 +3765,7 @@ function renderPlayed(){
         '<div class="pt"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + ' · tap to go back to it</small></div><span class="tag now">now</span></div>';
     return '<div class="pr' + (e.st === 'skipped' ? ' skipped' : '') + '"><span class="pn">' + n + '</span>' +
       '<span class="py" style="background:' + col + '">' + (y || '…') + '</span>' +
-      '<a class="pt" href="https://open.spotify.com/track/' + escH(e.id) + '" target="_blank" rel="noopener"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + '</small></a>' +
+      '<a class="pt" href="https://open.spotify.com/track/' + escH(e.id) + '" target="_blank" rel="noopener"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + (e.p > 1 ? ' · played ' + e.p + '×' : '') + '</small></a>' +
       (e.st === 'skipped' ? '<span class="tag">skipped</span>' : '') + '</div>';
   }).join('') + (!v.archived && RUN && RUN.cur && v.log.length > 1
     ? '<p class="muted" style="font-size:12px;margin-top:10px">Tapping an earlier song opens it in Spotify, which stops the game song. Come back and tap the highlighted song to return to it.</p>' : '');
@@ -3409,14 +3789,11 @@ async function copyPlayed(){
   }
 }
 function downloadPlayed(){
+  if($('#gameSel').value === '__mem') return exportMemory();
   const { v, rows } = playedRows();
   const cell = x => { const s = String(x == null ? '' : x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const out = [['No','Year','Title','Artist','Status','Spotify link']].concat(rows.map(r => [r.n, r.y, r.t, r.a, r.st, 'https://open.spotify.com/track/' + r.id]));
-  const csv = '\ufeff' + out.map(r => r.map(cell).join(';')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv;charset=utf-8' }));
-  a.download = ((v.name || 'game') + ' ' + (v.start ? new Date(v.start).toISOString().slice(0, 10) : '')).replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 70) + ' played.csv';
-  document.body.appendChild(a); a.click(); a.remove();
+  saveFile(toCSV(out), ((v.name || 'game') + ' ' + (v.start ? new Date(v.start).toISOString().slice(0, 10) : '')).replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 70) + ' played.csv');
 }
 
 /* ============================== playlist actions ============================== */
@@ -3447,6 +3824,8 @@ async function loadPlaylist(id, forceReload){
   PL = pl;
   if(switching || !RUN) RUN = LS.get('run_' + id, null) || freshRun();
   ensureLog();
+  resolveMemory();
+  for(const t of PL.tracks) if(OV[t.id]){ memSetYear(t, OV[t.id], 'you'); delete OV[t.id]; LS.del('ov_' + t.id); }
   const ids = new Set(PL.tracks.map(t => t.id));
   RUN.used = RUN.used.filter(x => ids.has(x));
   if(RUN.cur && !ids.has(RUN.cur)){ RUN.cur = null; RUN.curB = null; RUN.phase = 'idle'; }
@@ -3455,7 +3834,7 @@ async function loadPlaylist(id, forceReload){
   LS.set('current', id);
   const rec = LS.get('recent', []).filter(r => r.id !== id);
   rec.unshift({ id, name: PL.name, n: PL.tracks.length });
-  rec.slice(8).forEach(r => { LS.del('pl_' + r.id); LS.del('run_' + r.id); });
+  rec.slice(8).forEach(r => { LS.del('pl_' + r.id); });      // only the cached track list goes; the game and the memory stay
   LS.set('recent', rec.slice(0, 8));
   renderPlay(); renderDeck();
   if(RUN.phase === 'playing') setPaused(true);
@@ -3467,16 +3846,12 @@ function downloadCSV(){
   const rows = [['Title','Artists','Album','Album type','Spotify release date','Album year','Same recording, earliest','Same song, earliest','Year used','Status','Decade','Your correction','In this game','Spotify link']];
   for(const t of PL.tracks){
     const r = YEARS[t.id], b = bucketOf(t);
-    const status = OV[t.id] ? 'your correction' : r ? (r.c === 'ok' ? 'ok' : 'worth a check') : (isCompilation(t) ? 'compilation, not checked yet' : 'Spotify date, not checked yet');
+    const status = (OV[t.id] || memY(t.id)) ? 'your year' : r ? (r.c === 'ok' ? 'ok' : 'worth a check') : (isCompilation(t) ? 'compilation, not checked yet' : 'Spotify date, not checked yet');
     rows.push([t.t, t.a.join(', '), t.al, t.at || '', t.d || '', spotifyYear(t.d) || '', r && r.i ? r.i.y : '', r && r.s ? r.s.y : '',
-      yearFor(t.id) || '', status, BK[b.b].label, OV[t.id] || '',
+      yearFor(t.id) || '', status, BK[b.b].label, OV[t.id] || memY(t.id) || '',
       t.id === RUN.cur ? 'now playing' : used.has(t.id) ? 'used' : 'available', 'https://open.spotify.com/track/' + t.id]);
   }
-  const csv = '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv;charset=utf-8' }));
-  a.download = (PL.name || 'playlist').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) + ' years.csv';
-  document.body.appendChild(a); a.click(); a.remove();
+  saveFile(toCSV(rows), (PL.name || 'playlist').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) + ' years.csv');
 }
 
 /* ============================== settings ============================== */
@@ -3534,7 +3909,7 @@ function wire(){
     }else if(e.code === 'Space' && RUN.phase !== 'idle'){ e.preventDefault(); blur(); togglePause(); }
   });
   $('#newRunBtn').onclick = () => {
-    if(!confirm('Start a new game? All ' + fmt(PL.tracks.length) + ' songs go back into the deck. This game\'s song list is kept under Played.')) return;
+    if(!confirm('Start a new game? ' + (skipPlayed() ? 'Songs already played stay out of the deck (you can change that under Memory).' : 'All ' + fmt(PL.tracks.length) + ' songs go back into the deck.') + ' This game\'s song list is kept under Played.')) return;
     ensureLog(); archiveGame();
     const en = RUN.enabled; RUN = freshRun(); RUN.enabled = en; saveRun();
     $('#gameSel').value = '';
@@ -3550,6 +3925,18 @@ function wire(){
     LS.set('games', LS.get('games', []).filter(g => g.id !== id)); $('#gameSel').value = ''; renderPlayed();
   };
   $('#pcBtn').onclick = () => { if(pcRunning) pcStop = true; else precheck(); };
+  $('#optSkipPlayed').onchange = e => { LS.set('skipPlayed', e.target.checked); renderDeck(); renderPlay(); };
+  $('#memSaveBtn').onclick = async () => { const ok = await exportMemory(); if(ok) $('#memMsg').innerHTML = '<span class="ok">✓ Memory file ready (' + fmt(Object.keys(MEM).length) + ' songs). Keep it somewhere safe, e.g. iCloud Drive.</span>'; };
+  $('#memLoadBtn').onclick = () => $('#memFile').click();
+  $('#memFile').onchange = e => { const f = e.target.files && e.target.files[0]; if(f) handleImport(f); e.target.value = ''; };
+  $('#memResetBtn').onclick = () => {
+    if(!PL) return;
+    const n = PL.tracks.filter(playedBefore).length;
+    if(!n){ $('#memMsg').textContent = 'No songs in this playlist are marked as played.'; return; }
+    if(!confirm('Mark the ' + n + ' played songs in this playlist as not played, so they can come up again? Your years are kept. Tip: save a memory file first.')) return;
+    for(const t of PL.tracks){ const e = memOf(t.id); if(e && e.p > 0 && !RUN.used.includes(t.id)){ e.p = 0; delete e.lp; } }
+    saveMem(); $('#memMsg').textContent = 'Done. Songs from earlier games are back in the deck.'; renderDeck(); renderPlay();
+  };
   $('#settingsBtn').onclick = () => {
     overlay('ovSettings');
     $('#optRepeat').checked = LS.get('repeat', true); $('#optWake').checked = LS.get('wake', true); $('#optQR').checked = LS.get('qr', true);
@@ -3575,11 +3962,12 @@ async function boot(){
   catch(e){ overlay('ovLogin'); $('#loginErr').textContent = e.message; return; }
   if(!LS.get('tok', null)){ overlay('ovLogin'); return; }
   overlay(null);
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch{}   // ask the browser not to clear the app's data
   const cur = LS.get('current', null);
   if(cur && LS.get('pl_' + cur, null)) loadPlaylist(cur, false);
   else { renderPlay(); renderDeck(); }
 }
-if(typeof window !== 'undefined' && !window.__TEST__){ loadCaches(); wire(); boot(); }
+if(typeof window !== 'undefined' && !window.__TEST__){ loadCaches(); loadMem(); migrateToMemory(); wire(); boot(); }
 </script>
 </body>
 </html>
