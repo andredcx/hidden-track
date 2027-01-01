@@ -32,7 +32,7 @@
   .btn.small{padding:10px 14px;font-size:15px;border-radius:12px}
   .btn.inline{width:auto}
   .btn[disabled]{opacity:.45}
-  input[type=text]{width:100%;padding:13px 14px;border-radius:12px;border:2px solid var(--line);background:var(--bg2);color:var(--text);font-size:16px}
+  input[type=text],input[type=password]{width:100%;padding:13px 14px;border-radius:12px;border:2px solid var(--line);background:var(--bg2);color:var(--text);font-size:16px}
   select{padding:10px;border-radius:12px;border:2px solid var(--line);background:var(--bg2);color:var(--text);font-size:15px;width:100%}
   code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:var(--bg2);padding:7px 9px;border-radius:8px;color:var(--cyan);word-break:break-all;display:block}
   .muted{color:var(--muted)} .err{color:var(--red)} .ok{color:var(--green)}
@@ -63,6 +63,10 @@
   /* play */
   .phase{display:none;flex-direction:column;align-items:center;width:100%;flex:1;justify-content:center}
   .phase.on{display:flex}
+  #playPanel{position:relative}
+  #ytBox{position:absolute;top:0;left:0;width:320px;height:180px;opacity:0;pointer-events:none}
+  #ytBox.shown{position:static;opacity:1;pointer-events:auto;width:100%;max-width:400px;height:auto;aspect-ratio:16/9;margin-bottom:12px;border-radius:14px;overflow:hidden}
+  #ytBox iframe{display:block;width:100%;height:100%;border:0}
   .songno{font-weight:900;letter-spacing:1px;color:var(--pink);font-size:15px;margin-bottom:6px}
   .stage{position:relative;width:250px;height:250px;margin:14px 0 34px}
   .vinyl{position:absolute;inset:0;border-radius:50%;
@@ -238,13 +242,14 @@
       <span>Spotify is playing a different song than the game's.</span>
       <button class="btn small" id="driftBtn">Back to the game song</button>
     </div>
+    <div id="ytBox" inert><div id="ytPlayer"></div></div>
     <!-- idle -->
     <div class="phase" id="pIdle">
       <div class="stage still" style="width:170px;height:170px"><div class="vinyl"></div><div class="label">?</div></div>
       <div id="idleNoPl" style="width:100%;max-width:400px">
         <h2 style="margin:6px 0">Load a playlist</h2>
-        <p class="muted">Paste a Spotify playlist link. In Spotify: playlist → ⋯ → Share → Copy link.</p>
-        <input id="plInput2" type="text" placeholder="https://open.spotify.com/playlist/…" autocapitalize="off" spellcheck="false">
+        <p class="muted">Paste a Spotify or YouTube playlist link. In Spotify: playlist → ⋯ → Share → Copy link. YouTube playlists play right here, without Spotify.</p>
+        <input id="plInput2" type="text" placeholder="Spotify or YouTube playlist link" autocapitalize="off" spellcheck="false">
         <button class="btn" id="loadBtn2">Load playlist</button>
       </div>
       <div id="idlePl" style="width:100%;max-width:400px">
@@ -290,7 +295,7 @@
       <div class="plmgr-head"><h3>Playlists in this game</h3><span class="muted" id="plCount"></span></div>
       <div id="plList"></div>
       <div class="loadrow" id="addRow" style="margin-top:10px">
-        <input id="plInput" type="text" placeholder="Paste a Spotify playlist link" autocapitalize="off" spellcheck="false">
+        <input id="plInput" type="text" placeholder="Paste a Spotify or YouTube playlist link" autocapitalize="off" spellcheck="false">
         <button class="btn small" id="loadBtn">Add</button>
       </div>
       <div style="margin-top:8px" id="recentRow"><select id="recent"><option value="">Add a recent playlist…</option></select></div>
@@ -307,7 +312,7 @@
       <div class="legend">
         <span><i style="background:#94FDFF"></i>Available</span>
         <span><i style="background:rgba(148,253,255,.22);box-shadow:inset 0 0 0 1.5px rgba(148,253,255,.55)"></i>Used</span>
-        <span>"Not sure" = no usable Spotify date, a compilation not checked yet, or an earlier release that needs a look.</span>
+        <span>"Not sure" = no usable date, a compilation not checked yet, or an earlier release that needs a look. YouTube songs count under their upload year until their real year is looked up.</span>
         <span class="legend-short">? = not sure, &lt;50 = before 1950.</span>
         <span>Numbers: available (colour) / used (grey). The song now playing isn't counted until you move on. Untick a box to leave that decade out.</span>
       </div>
@@ -362,6 +367,7 @@
   <code id="redirectShow"></code>
   <button class="btn" id="saveClient">Save</button>
   <p class="err" id="setupErr"></p>
+  <p><a href="#" class="muted skipSpotify">Continue without Spotify (YouTube playlists only)</a></p>
 </div></div>
 <!-- login -->
 <div class="overlay" id="ovLogin"><div class="dialog">
@@ -369,7 +375,32 @@
   <p class="muted">Needs Spotify Premium. Songs play in your Spotify app (on this phone, your laptop or a speaker). This app never shows what's playing until you reveal it.</p>
   <button class="btn" id="loginBtn">Log in with Spotify</button>
   <p class="err" id="loginErr"></p>
+  <p><a href="#" class="muted skipSpotify">Continue without Spotify (YouTube playlists only)</a></p>
   <p><a href="#" id="loginToSetup" class="muted">Change Client ID</a></p>
+</div></div>
+<!-- YouTube key -->
+<div class="overlay" id="ovYT"><div class="dialog">
+  <h2>YouTube playlists</h2>
+  <p class="muted">Reading a YouTube playlist needs a free <b>API key</b> from Google. One-time setup:</p>
+  <p class="muted">1. Sign in to the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud console</a>, create a project if asked, and press <b>Enable</b> for "YouTube Data API v3".<br>
+    2. Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → Create credentials → API key. Restrict it to the YouTube Data API v3.<br>
+    3. Paste it here. It is stored only in this browser.</p>
+  <input id="ytKey" type="password" placeholder="YouTube API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="btn" id="saveYtKey">Save</button>
+  <button class="btn ghost small" id="cancelYtKey">Cancel</button>
+  <p class="err" id="ytErr"></p>
+</div></div>
+<!-- Genius token -->
+<div class="overlay" id="ovGenius"><div class="dialog">
+  <h2>Song years from Genius</h2>
+  <p class="muted">With a free <b>access token</b> from Genius, the real years of YouTube songs are found faster.</p>
+  <p class="muted">1. Open <a href="https://genius.com/api-clients" target="_blank" rel="noopener">genius.com/api-clients</a> and sign in.<br>
+    2. At your app, press <b>Generate Access Token</b>. Don't use the client secret.<br>
+    3. Paste the token here. It is stored only in this browser.</p>
+  <input id="geniusKey" type="password" placeholder="Genius access token" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="btn" id="saveGenius">Save</button>
+  <button class="btn ghost small" id="cancelGenius">Cancel</button>
+  <p class="err" id="geniusErr"></p>
 </div></div>
 <!-- settings -->
 <div class="overlay" id="ovSettings"><div class="dialog">
@@ -378,7 +409,7 @@
     <h3>Play on</h3>
     <div id="devlist"></div>
     <button class="btn ghost small" id="refreshDevices">Refresh devices</button>
-    <p class="muted" style="font-size:13px">Not listed? Open Spotify on that device, play any song for a second, then refresh.</p>
+    <p class="muted" style="font-size:13px">For Spotify songs; YouTube songs play on this page. Not listed? Open Spotify on that device, play any song for a second, then refresh.</p>
   </div>
   <div class="dlgsec">
     <h3>Playback</h3>
@@ -390,6 +421,9 @@
     <h3>Account</h3>
     <button class="btn ghost small" id="logoutBtn">Log out of Spotify</button>
     <button class="btn ghost small" id="resetClientBtn">Change Client ID</button>
+    <button class="btn ghost small" id="ytKeyBtn">YouTube API key</button>
+    <button class="btn ghost small" id="geniusBtn">Genius access token</button>
+    <button class="btn ghost small" id="copyEnvBtn">Copy keys for .env</button>
     <button class="btn ghost small" id="clearCacheBtn">Forget all checked years</button>
     <p class="muted" style="font-size:13px">Redirect URI for the dashboard:</p>
     <code id="redirectShow2"></code>
@@ -2775,8 +2809,10 @@ async function token(force){
   }
   return refreshing;
 }
+let apiHold = 0;      // after a "too many requests" answer, all calls wait until this time
 async function api(path, opts = {}, attempt = 0){
   const tk = await token();
+  while(apiHold > Date.now()) await sleep(apiHold - Date.now());
   const r = await fetch(path.startsWith('http') ? path : API + path, { method: opts.method || 'GET',
     headers: Object.assign({ Authorization: 'Bearer ' + tk }, opts.body ? {'Content-Type':'application/json'} : {}),
     body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -2785,12 +2821,15 @@ async function api(path, opts = {}, attempt = 0){
     const body = await r.clone().json().catch(() => null);
     if(body && body.error && body.error.reason === 'QUOTA_EXCEEDED'){ const e = new Error('Spotify usage limit reached'); e.status = 429; e.reason = 'QUOTA_EXCEEDED'; throw e; }
     const wait = (parseInt((r.headers && r.headers.get('Retry-After')) || '2', 10) + 1) * 1000;
-    await sleep(wait); return api(path, opts, attempt + 1);
+    if(wait > 60000){ const e = new Error('Spotify usage limit reached'); e.status = 429; throw e; }   // blocked for a long time: say so instead of hanging
+    apiHold = Math.max(apiHold, Date.now() + wait); return api(path, opts, attempt + 1);
   }
   const text = await r.text();
   let j = null; try{ j = text ? JSON.parse(text) : null; }catch{}
+  // "from_token" is no longer documented: if a request with it is refused, try without (Spotify then uses the account's country)
+  if(r.status === 403 && /[?&]market=from_token/.test(path)) return api(path.replace(/([?&])market=from_token&?/, '$1').replace(/[?&]$/, ''), opts, attempt);
   if(!r.ok){
-    const e = new Error((j && j.error && j.error.message) || ('HTTP ' + r.status));
+    const e = new Error((j && j.error && j.error.message) || (!j && text && !/^\s*</.test(text) && text.trim().slice(0, 300)) || ('HTTP ' + r.status));   // some refusals are plain text
     e.status = r.status; e.reason = j && j.error && j.error.reason; throw e;
   }
   return j;
@@ -2804,9 +2843,15 @@ function parsePlaylistId(text){
   m = text.match(/open\.spotify\.com\/(?:[a-z]{2,5}(?:-[a-z]{2,4})?\/)?(?:embed\/)?playlist\/([A-Za-z0-9]{22})/i);
   if(m) return m[1];
   if(/^[A-Za-z0-9]{22}$/.test(text)) return text;
+  m = /^(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(text) && text.match(/[?&]list=([\w-]+)/);
+  if(m) return 'yt_' + m[1];
   return null;
 }
+const toTrack = t => ({ id: t.id, t: t.name, a: (t.artists || []).map(x => x.name),
+  al: t.album && t.album.name, at: t.album && t.album.album_type, d: t.album && t.album.release_date,
+  isrc: (t.external_ids && t.external_ids.isrc) || null });
 async function fetchPlaylist(id, onProgress){
+  if(isYT(id)) return fetchYouTubePlaylist(id, onProgress);
   let meta = null;
   try{ meta = await api('/playlists/' + id + '?fields=name,owner(display_name)'); }
   catch(e){ if(e instanceof AuthError || e.status === 404 || e.status === 403) throw e; }
@@ -2814,7 +2859,9 @@ async function fetchPlaylist(id, onProgress){
   const skipped = { local:0, unavailable:0, duplicates:0, other:0 };
   let url = '/playlists/' + id + '/items?limit=100&offset=0&market=from_token&additional_types=track', total = 0;
   while(url){
-    const p = await api(url);
+    let p;
+    try{ p = await api(url); }
+    catch(e){ if(e.status === 403 && meta) e.songsRefused = true; throw e; }   // name readable, songs not: usually someone else's playlist
     total = p.total || total;
     for(const e of (p.items || [])){
       const t = e.item || e.track;
@@ -2824,9 +2871,7 @@ async function fetchPlaylist(id, onProgress){
       if(t.is_playable === false){ skipped.unavailable++; continue; }
       if(seen.has(t.id)){ skipped.duplicates++; continue; }
       seen.add(t.id);
-      tracks.push({ id: t.id, t: t.name, a: (t.artists || []).map(x => x.name),
-        al: t.album && t.album.name, at: t.album && t.album.album_type, d: t.album && t.album.release_date,
-        isrc: (t.external_ids && t.external_ids.isrc) || null });
+      tracks.push(toTrack(t));
     }
     if(onProgress) onProgress(tracks.length, total);
     if(tracks.length >= MAX_TRACKS) break;
@@ -2872,12 +2917,12 @@ const looksReissue = t => REISSUE_RE.test((t.al || '') + ' ' + (t.t || ''));
 let mbNext = 0;
 async function mbSlot(){ const now = Date.now(), wait = Math.max(0, mbNext - now); mbNext = Math.max(now, mbNext) + 1100; if(wait) await sleep(wait); }
 async function mbJSON(url){
-  for(let i = 0; i < 3; i++){
+  for(let i = 0; i < 15; i++){      // its "busy" answers usually clear within a second or two
     await mbSlot();
     const r = await fetch(url, { headers: { Accept: 'application/json' } });
     if(r.status === 404) return null;
     if(r.ok) return r.json();
-    if(r.status === 503 || r.status === 429){ mbNext += 2000 * (i + 1); continue; }
+    if(r.status === 503 || r.status === 429){ mbNext += 300; continue; }
     throw new Error('HTTP ' + r.status);
   }
   throw new Error('MusicBrainz busy');
@@ -2905,7 +2950,7 @@ async function mbEarliest(t){
   try{
     const esc = x => x.replace(/["\\]/g, ' ');
     const q = 'recording:"' + esc(title) + '" AND artist:"' + esc(artist) + '"';
-    const j = await mbJSON('https://musicbrainz.org/ws/2/recording?query=' + encodeURIComponent(q) + '&limit=50&fmt=json'); ok++;
+    const j = await mbJSON('https://musicbrainz.org/ws/2/recording?query=' + encodeURIComponent(q) + '&limit=100&fmt=json'); ok++;
     const want = norm(title), wantA = normArtist(artist), rawIsVersion = VERSION_WORDS.test(t.t);
     for(const r of (j && j.recordings) || []){
       if((r.score || 0) < 80 || norm(cleanTitle(r.title)) !== want) continue;
@@ -2914,6 +2959,14 @@ async function mbEarliest(t){
       if(!rawIsVersion && VERSION_WORDS.test(r.disambiguation || '')) continue;
       consider(r['first-release-date'], '', 'https://musicbrainz.org/recording/' + r.id);
       for(const rel of r.releases || []) consider(rel.date, rel.title, 'https://musicbrainz.org/release/' + rel.id);
+    }
+    // the single (or album) of the same name: popular songs have too many recordings for the original to be sure to show up above
+    if(best && want && !rawIsVersion){
+      const g = await mbJSON('https://musicbrainz.org/ws/2/release-group?query=' + encodeURIComponent('releasegroup:"' + esc(title) + '" AND artist:"' + esc(artist) + '"') + '&limit=50&fmt=json');
+      for(const x of (g && g['release-groups']) || []){
+        const credit = normArtist((x['artist-credit'] || []).map(a => (a.name || '') + (a.joinphrase || '')).join(''));
+        if(norm(cleanTitle(x.title)) === want && credit.includes(wantA) && !(x['secondary-types'] || []).length) consider(x['first-release-date'], x.title, 'https://musicbrainz.org/release-group/' + x.id);
+      }
     }
   }catch{ fail++; }
   if(!ok && fail) return { failed: true };
@@ -2967,6 +3020,232 @@ async function spotifyCheck(t){
   return { y, c, why, a: A, ad: t.d || '', i: I, s: S, failed: failed || undefined, quota: quota || undefined, ts: Date.now() };
 }
 
+/* ============================== YouTube playlists ============================== */
+// The list comes from the YouTube Data API, the videos play in YouTube's own player, and the years come from MusicBrainz.
+// Until a song's real year is looked up (when it starts playing), its upload year on YouTube stands in for it.
+// Playlist ids from YouTube carry a "yt_" prefix and video ids "yt:", so they can't be mixed up with Spotify ones.
+const YT_API = 'https://www.googleapis.com/youtube/v3';
+const isYT = id => String(id).startsWith('yt_');
+const isVideo = id => String(id).startsWith('yt:');
+const songUrl = id => isVideo(id) ? 'https://www.youtube.com/watch?v=' + id.slice(3) : 'https://open.spotify.com/track/' + id;
+const oldYT = pl => !!pl && isYT(pl.id) && pl.native !== 4;      // saved by an earlier version: load it again
+class YTError extends Error { constructor(msg, needKey){ super(msg); this.needKey = !!needKey; } }
+async function ytGet(path, params){
+  const key = LS.get('yt_key', '');
+  if(!key) throw new YTError('YouTube playlists need a free YouTube API key.', true);
+  const r = await fetch(YT_API + path + '?' + new URLSearchParams(params), { headers: { 'X-Goog-Api-Key': key } });
+  const j = await r.json().catch(() => ({}));
+  if(r.ok) return j;
+  const err = j.error || {}, why = (err.errors || []).concat(err.details || []).map(x => x.reason).join(' ');
+  if(/API_KEY_INVALID|keyInvalid/.test(why)) throw new YTError('YouTube says this API key isn\'t valid.', true);
+  if(/SERVICE_DISABLED|accessNotConfigured/.test(why)) throw new YTError('The "YouTube Data API v3" isn\'t enabled for this key\'s Google Cloud project.', true);
+  if(/API_KEY_\w+_BLOCKED/.test(why)) throw new YTError('This API key\'s restrictions don\'t allow this page or the YouTube Data API.', true);
+  if(/quotaExceeded|rateLimitExceeded|RATE_LIMIT/i.test(why)) throw new YTError('YouTube\'s daily limit for your API key was reached. Try again tomorrow.');
+  if(r.status === 404 || r.status === 403) throw new YTError('YouTube playlist not found. It must be public or unlisted, not private.');
+  throw new YTError('Couldn\'t load the YouTube playlist: ' + (err.message || 'HTTP ' + r.status));
+}
+const YT_NOISE = 'official|video|videoclip|audio|lyrics?|visuali[sz]er|hd|hq|4k|m/?v|clip|explicit|teledysk|remaster(?:ed)?|prod|cuts?|cuty|skrecze|scratche?s?|gramofony|utwór|utwor|album\\w*|reedycja|odsłuch|onetake|lp|ep|mixtape|www|gościnnie|gośc|gość|muz|bit|bonus';
+const stripFeat = s => s.replace(/\s+(?:(?:feat|ft|gość|gośc)\.\s*|(?:feat|ft|featuring|gościnnie)\s)\S.*$/i, '').trim();
+// Removes everything around the song title that uploaders add: track numbers, credits, album names, tags.
+function cleanVideoTitle(title){
+  const noise = new RegExp('[\\(\\[【](?:[^\\)\\]】]*(?<![\\p{L}\\d])(?:' + YT_NOISE + ')(?![\\p{L}\\d])[^\\)\\]】]*|#[^\\)\\]】]*|\\d{4})[\\)\\]】]', 'igu');
+  let s = title.normalize('NFC').replace(/^\s*\d{1,2}\.\s*(?=\D)/, '').replace(/^\s*\d{1,2}\s+-\s+(?=.+\s-\s)/, '');
+  s = s.replace(/^(.+?)\s+-\s.+\s-\s\d{1,2}\s-\s(.+)$/, '$1 - $2').replace(/[\(\[]\d+\/\d+[\)\]]\s*(?:-\s*)?/, '').replace(/(\s-\s)\d{1,2}\.\s+(?=\D)/, '$1');
+  s = s.replace(noise, '\u0001');
+  // text after a removed credit, as in "Artist - Song (prod. X) ALBUM NAME", isn't part of the title
+  s = s.replace(/^(.*?\s[-–—]\s.*?\S)\s*\u0001[\s\u0001]*(?![\s\u0001]|[-–—|\/(\[]|feat|ft).+$/i, '$1').replace(/\s*\u0001/g, '');
+  s = s.replace(/\s+[|｜]\s.*$/, '').replace(/[\s,–—-]+(?:prod\.?|skrecze|cuty|cuts)\s.*$/i, '').replace(/([^\s–—-])(?:\s+#[^\s#]+)+\s*$/, '$1');
+  return s.replace(/\s+[-–—]?\s*(?:official\s+(?:(?:music|lyrics?|hd|4k)\s+)*(?:video|audio)|music video|lyrics|lyric video|M\/?V|HD|HQ|4K)\s*$/i, '').trim();
+}
+// Possible readings of a video as { a: artist, t: title }, most likely first.
+function ytGuesses(v){
+  // label uploads: "Provided to YouTube by … / Title · Artist · Artist / Album"
+  const m = v.desc.match(/^Provided to YouTube by [^\n]*\n\s*\n([^\n]+)/);
+  const parts = m ? m[1].split(' · ') : [];
+  if(parts.length > 1) return [{ a: parts[1].trim(), t: parts[0].trim() }];
+  const topic = / - Topic$/.test(v.ch);
+  const spaced = /VEVO$/.test(v.ch) ? v.ch.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2') : v.ch;      // "GunsNRosesVEVO"
+  const channel = spaced.replace(/ - Topic$/, '').replace(/\s*(?:VEVO|Official(?: Channel)?)$/i, '').trim();
+  if(topic) return [{ a: channel, t: cleanVideoTitle(v.title) || v.title }];
+  const s = cleanVideoTitle(v.title);
+  const out = [], d = s.match(/^(.+?)(?:\s+-\s*|-\s+|\s*[–—]\s*)(.+)$/), q = s.match(/^(.+?)\s+["“”„'‘](.+?)["“”'’]/);
+  const unquote = x => x.trim().replace(/^["“”„]([^"“”„]+)["“”]$/, '$1').trim();
+  const noCaps = x => x.replace(/^(.*\p{Ll}\S*)(?:\s+[\p{Lu}\d]{2,}){2,}$/u, '$1');      // "Song ALBUM NAME"
+  if(d){
+    const l = unquote(d[1]), r = unquote(d[2]);
+    out.push({ a: stripFeat(l), t: stripFeat(r) });
+    if(noCaps(r) !== r) out.push({ a: stripFeat(l), t: stripFeat(noCaps(r)) });
+    out.push({ a: stripFeat(r), t: stripFeat(l) });
+  }else if(q) out.push({ a: q[1], t: q[2] });
+  out.push({ a: channel, t: d ? unquote(s) : stripFeat(unquote(s)) });
+  return out.filter(g => g.a && g.t);
+}
+function toVideoTrack(v){
+  const gs = ytGuesses(v), g = gs[0] || { a: v.ch, t: v.title };
+  const album = v.desc.match(/^Provided to YouTube by [^\n]*\n\s*\n[^\n]+\n\s*\n([^\n]+)/), date = v.desc.match(/^Released on: (\d{4}-\d{2}-\d{2})/m);
+  return { id: 'yt:' + v.id, t: g.t, a: [g.a], al: album ? album[1].trim() : '', at: '', d: date ? date[1] : '', isrc: null, up: v.up || null, gs, raw: v.title, ch: v.ch };
+}
+// Genius (lyrics site) knows release dates of most songs and answers fast. Needs a free access token.
+async function geniusSearch(q, tok){
+  // the token goes in the address because Genius doesn't accept the header from web pages
+  const r = await fetch('https://api.genius.com/search?q=' + encodeURIComponent(q) + '&access_token=' + encodeURIComponent(tok), { signal: AbortSignal.timeout(8000) });
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return (((await r.json()).response || {}).hits || []).map(h => h.result).filter(Boolean);
+}
+const leadArtist = a => a.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:,|&|\+|\/|\sx\s|\svs\.?\s)\s*/i)[0].trim();
+// Genius blocks for a long time after too many searches, so each song costs one or two, and a refusal pauses them for a while.
+// The searches of the last hour are counted: past GENIUS_SOFT only the song being played is looked up, at GENIUS_HARD none.
+const GENIUS_SOFT = 150, GENIUS_HARD = 300, geniusSeen = {};      // geniusSeen: answers by video, found or not
+let geniusHold = 0, geniusWait = 0;
+const geniusLog = () => LS.get('genius_log', []).filter(x => x > Date.now() - 3600000);
+const geniusArtist = x => String(x.artist_names || (x.primary_artist || {}).name || '').replace(/\s*\((?:ft|feat)\..*\)\s*$/i, '').replace(/[\u200b-\u200d\ufeff]/g, '').trim();
+const OTHER_VERSION = /\b(remix|rmx|blend|mash-?\s?up|live|cover|acoustic|instrumental|unplugged|bootleg)\b/i;
+function geniusFound(x, loose){
+  const d = x.release_date_components || {}, y = spotifyYear(d.year);
+  return y ? { y, al: x.title, d: [d.year, d.month, d.day].filter(Boolean).map(n => String(n).padStart(2, '0')).join('-'),
+    t: String(x.title || '').replace(/[\u200b-\u200d\ufeff]/g, '').trim(), a: geniusArtist(x), loose: loose || undefined } : null;
+}
+// The other way round: is one of these real songs named inside the video title, whatever else the title contains?
+// The artist must be in the title or the channel name. A title at the start wins, then the longest one.
+function geniusInside(hits, t){
+  const has = (text, words) => !!words && (' ' + text + ' ').includes(' ' + words + ' '), squash = x => x.replace(/ /g, '');
+  const raw = norm(cleanVideoTitle(t.raw || t.t)), full = norm(t.raw || t.t), where = full + ' ' + norm(t.ch);
+  let best = null;
+  for(const x of hits){
+    const names = geniusArtist(x).split(/\s*(?:,|&|\+|\/|\sx\s)\s*/i).map(norm).filter(n => squash(n).length > 1);
+    const here = names.filter(n => has(where, n) || (squash(n).length > 4 && squash(where).includes(squash(n))));
+    const song = coreTitle(x.title), words = song.split(' ').length;
+    if(!here.length || words < 2 || (words === 2 && song.length < 10)) continue;      // short titles need an exact match
+    // the artist's name may not count as the song's title
+    const rest = text => here.reduce((a, n) => (' ' + a + ' ').replace(' ' + n + ' ', ' | ').trim(), text).replace(/^[|\s\d]+/, '');
+    if(!has(rest(full), song)) continue;
+    const found = geniusFound(x, true); if(!found) continue;
+    const score = (rest(raw).startsWith(song) ? 1000 : 0) + song.length;
+    if(!best || score > best.score || (score === best.score && found.y < best.found.y)) best = { score, found };
+  }
+  return best && best.found;
+}
+function geniusPick(hits, g){
+  const want = norm(cleanTitle(g.t)), core = coreTitle(g.t), squash = x => x.replace(/ /g, ''), who = [g.a, leadArtist(g.a)].map(a => squash(normArtist(a))).filter(Boolean);
+  const own = hits.filter(x => { const by = squash(norm(x.artist_names || (x.primary_artist || {}).name)); return who.some(w => by.includes(w)) && (VERSION_WORDS.test(g.t) || !VERSION_WORDS.test(x.title || '')); });
+  for(const same of [x => norm(cleanTitle(x.title)) === want, x => core && coreTitle(x.title) === core]){
+    let best = null;
+    for(const x of own.filter(same)){ const f = geniusFound(x); if(f && (!best || f.y < best.y)) best = f; }
+    if(best) return best;
+  }
+  return null;
+}
+async function geniusYear(gs, t){
+  const asked = new Set();
+  for(const g of gs){
+    const q = leadArtist(g.a) + ' ' + cleanTitle(g.t), key = norm(q).split(' ').sort().join(' ');
+    if(asked.has(key) || asked.size >= 2) continue;
+    asked.add(key);
+    const log = geniusLog();
+    if(Date.now() < geniusHold || log.length >= GENIUS_HARD) throw new Error('paused');
+    LS.set('genius_log', log.concat(Date.now()));
+    let hits;
+    try{ hits = await geniusSearch(q, LS.get('genius_key', '')); geniusWait = 0; }
+    catch(e){ geniusWait = Math.min(geniusWait ? geniusWait * 2 : 60000, 1800000); geniusHold = Date.now() + geniusWait; throw e; }
+    for(const x of gs){ const y = geniusPick(hits, x); if(y) return { x: y, g: x }; }
+    const y = geniusInside(hits, t); if(y) return { x: y, g };
+  }
+  return {};
+}
+// Real year of a YouTube song, looked up in the background: Genius and Spotify first (where set up), MusicBrainz only if they don't know it.
+// Other readings of the video title are tried if the first isn't found.
+async function ytCheck(t){
+  const gs = (t.gs || []).slice(), first = gs[0] || { a: t.a[0] || '', t: t.t };
+  const lead = leadArtist(first.a);
+  const tries = [first].concat(lead && lead !== first.a ? [{ a: lead, t: first.t, same: true }] : [], gs.slice(1)).filter(g => norm(g.t) && norm(g.a));
+  const mb = async () => {
+    for(const g of tries){
+      const x = await mbEarliest({ t: g.t, a: [g.a], isrc: null });
+      if(x.failed) return { failed: true };
+      if(x.y) return { x, g };
+    }
+    return {};
+  };
+  const sp = async () => {
+    if(!LS.get('tok', null)) return {};
+    for(const g of tries){
+      const x = await spotifyCheck({ t: g.t, a: [g.a], al: '', at: '', d: '', isrc: null }).catch(() => ({ failed: true }));
+      if(x.s) return { x: x.s, g };
+      if(x.failed) return {};
+    }
+    return {};
+  };
+  const ge = async () => {
+    if(!LS.get('genius_key', '')) return {};
+    if(geniusSeen[t.id]) return geniusSeen[t.id];
+    try{ return geniusSeen[t.id] = await geniusYear(gs.filter(g => norm(g.t) && norm(g.a)), t); }catch{ return { failed: true }; }
+  };
+  const [n, s] = await Promise.all([ge(), sp()]);
+  const m = n.x || s.x ? { skip: true } : await mb();
+  if(!m.failed && !m.skip){ MB[t.id] = m.x || { y: null }; LS.set('mb_' + t.id, MB[t.id]); }
+  const g = n.g || m.g || s.g;
+  if(n.x && OTHER_VERSION.test(t.raw || t.t) && !OTHER_VERSION.test(n.x.t)) n.x.orig = true;      // a remix or live version matched to the original song
+  const other = n.x && !n.x.orig && n.x.t && n.x.a ? { t: n.x.t, a: [n.x.a] } : g && g !== first && !g.same ? { t: g.t, a: [g.a] } : undefined;
+  if(other){
+    Object.assign(t, other);
+    const k = songKey(t.t, t.a[0]), me = memOf(t.id);
+    if(me){ me.t = t.t; me.a = t.a.join(', '); saveMem(); } else if(MEM[k]) MEMIDX[t.id] = k;      // known from another playlist
+    const e = logFind(t.id); if(e){ e.t = t.t; e.a = t.a.join(', '); } }
+  return Object.assign(ytYear(t, m, s, n), { g: other });
+}
+// The earliest of all known dates. A song can't be newer than its video, so an older upload counts too.
+function ytYear(t, m, s, n){
+  const A = spotifyYear(t.d), found = [n.x && n.x.y, m.x && m.x.y, s.x && s.x.y, A].filter(Boolean), base = { a: A, ad: t.d || '', i: null, s: s.x || null, n: n.x || null, failed: m.failed || undefined, ts: Date.now() };
+  if(!found.length) return Object.assign(base, { y: t.up || null, up: !!t.up, c: 'check', failed: m.failed || n.failed || undefined, quota: n.failed || undefined,      // not saved, so it's tried again
+    why: (n.failed ? 'Genius isn\'t answering right now (its search limit may be used up)' : m.failed ? 'MusicBrainz didn\'t answer' : 'No release date found') + (t.up ? ', so this is the year the video was uploaded. The song may be older.' : '.') });
+  const y = Math.min(...found, t.up || Infinity);
+  const differ = n.x && s.x && n.x.y !== s.x.y ? ' Genius says ' + n.x.y + ', Spotify says ' + s.x.y + '.' : '';
+  const why = y === (n.x && n.x.y) ? (s.x && s.x.y === y ? 'Genius and Spotify agree.' : n.x.loose ? 'Release date on Genius for “' + n.x.t + '”, the song that best fits this video\'s title.' : 'Release date on Genius.') : y === (m.x && m.x.y) ? 'First release according to MusicBrainz.' : y === (s.x && s.x.y) ? 'Earliest release on Spotify.'
+    : y === A ? 'Release date given by the label on YouTube.' : 'The video was uploaded in ' + y + ', before the first release found (' + Math.min(...found) + ').';
+  const orig = n.x && n.x.orig, unsure = orig || (n.x && n.x.loose && !(s.x && s.x.y === n.x.y));
+  return Object.assign(base, { y, near: unsure || undefined, c: unsure || (!n.x && !m.x && !s.x && (isCompilation(t) || looksReissue(t))) ? 'check' : 'ok',
+    why: why + differ + (orig ? ' The video looks like a remix or another version, so this may be the original\'s year.' : '') });
+}
+async function fetchYouTubePlaylist(id, onProgress){
+  const list = id.slice(3);
+  if(/^(WL|LL|HL)$/.test(list) || /^RD(?!CLAK)/.test(list)) throw new YTError('YouTube doesn\'t share mixes, Watch later or Liked videos. Save the songs to a public or unlisted playlist and use that link.');
+  const meta = ((await ytGet('/playlists', { part:'snippet', id: list })).items || [])[0];
+  const videos = [], seenV = new Set();
+  const skipped = { duplicates:0, deleted:0, blocked:0 };
+  let page = '';
+  do{
+    const j = await ytGet('/playlistItems', Object.assign({ part:'snippet,contentDetails', maxResults: 50, playlistId: list }, page ? { pageToken: page } : {}));
+    for(const it of j.items || []){
+      const s = it.snippet || {}, vid = s.resourceId && s.resourceId.videoId;
+      if(!vid || !s.videoOwnerChannelTitle){ skipped.deleted++; continue; }
+      if(seenV.has(vid)){ skipped.duplicates++; continue; }
+      seenV.add(vid);
+      videos.push({ id: vid, title: s.title || '', ch: s.videoOwnerChannelTitle, desc: s.description || '', up: spotifyYear((it.contentDetails || {}).videoPublishedAt) });
+    }
+    page = j.nextPageToken;
+    if(onProgress) onProgress(videos.length, (j.pageInfo && j.pageInfo.totalResults) || 0);
+  }while(page && videos.length < MAX_TRACKS);
+  // leave out videos that YouTube doesn't allow in other pages
+  const info = {}, batches = [];
+  for(let i = 0; i < videos.length; i += 50) batches.push(videos.slice(i, i + 50).map(v => v.id).join(','));
+  await Promise.all(batches.map(async ids => { for(const x of (await ytGet('/videos', { part:'status,contentDetails', id: ids, maxResults: 50 })).items || []) info[x.id] = x; }));
+  const tracks = [];
+  for(const v of videos){
+    const x = info[v.id];
+    if(!x) skipped.deleted++;
+    else if(x.status.embeddable === false || ((x.contentDetails || {}).contentRating || {}).ytRating === 'ytAgeRestricted') skipped.blocked++;
+    else tracks.push(toVideoTrack(v));
+  }
+  return { id, name: (meta && meta.snippet.title) || 'YouTube playlist', owner: meta && meta.snippet.channelTitle, native: 4,
+    tracks, skipped, total: videos.length, loadedAt: Date.now() };
+}
+let ytPending = null;      // what to do once a key is saved
+function askYTKey(err, then){
+  ytPending = then || null;
+  $('#ytKey').value = LS.get('yt_key', ''); $('#ytErr').textContent = err || '';
+  overlay('ovYT');
+}
+
 /* ============================== deck state ============================== */
 // Colours from the decade cards in Hidden_Track.pptx
 const BUCKETS = [
@@ -2985,6 +3264,14 @@ const MAX_PL = 8;
 let SLOTS = [], PARTS = [], TRACKMAP = new Map(), REPLACING = -1;
 const YEARS = {}, OV = {};      // checked years, your corrections
 function loadCaches(){
+  if(LS.get('yt_years', 0) !== 4){      // YouTube songs an earlier version couldn't find: look again
+    const gone = [];
+    for(let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i); if(!/^h2_(sy|mb)_yt:/.test(k || '')) continue;
+      const v = LS.get(k.slice(3), null); if(!v || !v.y || v.up) gone.push(k);
+    }
+    gone.forEach(k => localStorage.removeItem(k)); LS.set('yt_years', 4);
+  }
   // remove results of the old MusicBrainz/Wikidata check
   const old = [];
   for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('h2_y_')) old.push(k); }
@@ -3001,13 +3288,16 @@ function bucketOf(t){
   const uy = OV[t.id] || memY(t.id);
   if(uy) return { b: decade(uy), pending:false };
   const r = YEARS[t.id];
+  if(r && (r.up || r.near)) return { b: decade(r.y), pending:false };
   if(r) return { b: (!r.y || r.c === 'check') ? 'unsure' : decade(r.y), pending:false };
-  const y = spotifyYear(t.d);
+  const y = spotifyYear(t.d) || t.up;
   return { b: (!y || isCompilation(t)) ? 'unsure' : decade(y), pending:false };
 }
 function freshRun(){ const en = {}; BUCKETS.forEach(b => en[b.k] = true); return { used: [], enabled: en, cur:null, curB:null, curPl:null, phase:'idle', log: [], started: null }; }
 // Every song dealt in this game, in order: { id, t, a, y, st: playing | revealed | skipped, ts }
 const yearFor = id => OV[id] || memY(id) || (YEARS[id] && YEARS[id].y) || (trackById(id) && spotifyYear(trackById(id).d)) || null;
+// The year is only the video's upload year, not a real release year.
+const isGuess = id => !!(YEARS[id] && YEARS[id].up) && !OV[id] && !memY(id);
 const logFind = id => RUN && RUN.log ? RUN.log.find(e => e.id === id) : null;
 function ensureLog(){
   if(RUN.log) return;
@@ -3191,17 +3481,17 @@ async function saveFile(text, name){
   return true;
 }
 function autoYearOfEntry(e){
-  for(const id of (e.ids || [])){ if(YEARS[id] && YEARS[id].y) return YEARS[id].y; const t = trackById(id); if(t && spotifyYear(t.d)) return spotifyYear(t.d); }
+  for(const id of (e.ids || [])){ if(YEARS[id] && YEARS[id].y && !YEARS[id].up) return YEARS[id].y; const t = trackById(id); if(t && spotifyYear(t.d)) return spotifyYear(t.d); }
   return null;
 }
 function exportMemory(){
   const SRC = { you: 'you', musicbrainz: 'MusicBrainz', import: 'file' };
-  const rows = [['Title','Artist','Your year','Automatic year','Year source','Times played','Last played','Spotify link']];
+  const rows = [['Title','Artist','Your year','Automatic year','Year source','Times played','Last played','Song link']];
   const keys = Object.keys(MEM).sort((x, y) => x.localeCompare(y));
   for(const k of keys){
     const e = MEM[k], ids = e.ids || [], id = ids[ids.length - 1];
     rows.push([e.t, e.a, e.y || '', autoYearOfEntry(e) || '', e.y ? (SRC[e.ys] || 'you') : '', e.p || 0,
-      e.lp ? new Date(e.lp).toISOString().slice(0, 10) : '', id ? 'https://open.spotify.com/track/' + id : '']);
+      e.lp ? new Date(e.lp).toISOString().slice(0, 10) : '', id ? songUrl(id) : '']);
   }
   return saveFile(toCSV(rows), 'Hidden Track memory ' + new Date().toISOString().slice(0, 10) + '.csv');
 }
@@ -3387,8 +3677,59 @@ function renderMemory(){
   $('#memResetBtn').style.display = PL ? '' : 'none';
 }
 
+/* ============================== playback (YouTube player) ============================== */
+// The player stays out of sight while you guess (its picture and title would give the song away) and appears on the answer.
+let ytPlayer = null, ytStarting = null, ytLoaded = null, ytFails = 0, ytTimer = 0;
+function ytError(msg){ const e = new Error(msg); e.yt = true; return e; }
+function getYTPlayer(){
+  if(ytPlayer) return Promise.resolve(ytPlayer);
+  if(ytStarting) return ytStarting;
+  ytStarting = new Promise((res, rej) => {
+    const fail = () => rej(ytError('The YouTube player didn\'t load. Check your connection or ad blocker and try again.'));
+    setTimeout(fail, 15000);
+    const make = () => { const p = new YT.Player('ytPlayer', { width: '100%', height: '100%', playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+      events: { onReady: () => { ytPlayer = p; res(p); }, onStateChange: e => onYTState(e.data), onError: e => onYTError(e.data) } }); };
+    if(window.YT && YT.Player){ make(); return; }
+    window.onYouTubeIframeAPIReady = make;
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = () => { sc.remove(); fail(); };
+    document.head.appendChild(sc);
+  }).finally(() => { ytStarting = null; });
+  return ytStarting;
+}
+const ytActive = () => !!(ytPlayer && RUN && RUN.cur && ytLoaded === RUN.cur && RUN.phase !== 'idle');
+function onYTState(st){
+  if(!ytActive()){ if(st === 1) ytPlayer.pauseVideo(); return; }
+  if(st === 1){ ytFails = 0; clearTimeout(ytTimer); setPaused(false); $('#playStatus').textContent = 'Playing from YouTube'; }
+  else if(st === 2) setPaused(true);
+  else if(st === 0){ if(LS.get('repeat', true)){ ytPlayer.seekTo(0, true); ytPlayer.playVideo(); } else setPaused(true); }
+}
+function onYTError(code){
+  if(!ytActive()) return;
+  clearTimeout(ytTimer);
+  // blocked or removed video: go on to the next song, but don't burn through the deck if nothing plays
+  if([100, 101, 150].includes(code) && RUN.phase === 'playing' && ++ytFails < 4){ nextSong(); return; }
+  ytFails = 0;
+  showPlayError(ytError([100, 101, 150].includes(code) ? 'YouTube doesn\'t allow this video to be played here. Skip this song.' : 'YouTube couldn\'t play this video (error ' + code + ').'));
+}
+async function playVideo(id){
+  if(spotifyOn && deviceId) api('/me/player/pause?device_id=' + encodeURIComponent(deviceId), { method:'PUT' }).catch(() => {});
+  spotifyOn = false;
+  const p = await getYTPlayer();
+  if(!RUN || RUN.cur !== id || RUN.phase === 'idle') return;      // moved on while the player was loading
+  ytLoaded = id; syncYT();
+  p.loadVideoById(id.slice(3));
+  clearTimeout(ytTimer);
+  ytTimer = setTimeout(() => { if(ytActive() && p.getPlayerState() !== 1 && !isPaused) $('#playStatus').textContent = 'Waiting for YouTube. An ad may be playing. If nothing starts, press "From start".'; }, 6000);
+}
+// Shows the player only on the answer, and stops it when the game has moved on to something else.
+function syncYT(){
+  const box = $('#ytBox'), on = ytActive(), shown = on && RUN.phase === 'revealed';
+  box.classList.toggle('shown', shown); box.inert = !shown;
+  if(!on && ytPlayer && ytPlayer.getPlayerState() === 1) ytPlayer.pauseVideo();
+}
+
 /* ============================== playback (Spotify Connect) ============================== */
-let deviceId = null, isPaused = false, lastErrReason = null, wakeLock = null;
+let spotifyOn = false, deviceId = null, isPaused = false, lastErrReason = null, wakeLock = null;
 async function getDevices(){ const d = await api('/me/player/devices'); return (d && d.devices) || []; }
 function chooseDevice(list){
   const pref = LS.get('device', null);
@@ -3428,6 +3769,11 @@ function isGameSong(item){
 async function playbackState(){ try{ return await api('/me/player?market=from_token'); }catch{ return undefined; } }
 async function togglePause(){
   if(!RUN || !RUN.cur) return;
+  if(isVideo(RUN.cur)){
+    if(!ytActive()) return startPlayback();
+    if([1, 3].includes(ytPlayer.getPlayerState())){ ytPlayer.pauseVideo(); setPaused(true); } else { ytPlayer.playVideo(); setPaused(false); }
+    return;
+  }
   if(!deviceId) return startPlayback();
   const q = '?device_id=' + encodeURIComponent(deviceId);
   try{
@@ -3446,7 +3792,7 @@ async function backToGameSong(){
   await startPlayback();
 }
 async function checkDrift(){
-  if(!RUN || RUN.phase === 'idle' || !RUN.cur) return;
+  if(!RUN || RUN.phase === 'idle' || !RUN.cur || isVideo(RUN.cur)) return;
   const st = await playbackState();
   if(st === undefined) return;
   const other = !!(st && st.item && !isGameSong(st.item));
@@ -3463,7 +3809,8 @@ function showPlayError(e){
   if(e instanceof AuthError){ overlay('ovLogin'); return; }
   lastErrReason = e.reason || e.status || 'ERR';
   let msg;
-  if(e.reason === 'NO_ACTIVE_DEVICE')
+  if(e.yt) msg = e.message;
+  else if(e.reason === 'NO_ACTIVE_DEVICE')
     msg = 'Spotify isn\'t awake on the device. Open the Spotify app, play any song for a second, then come back. On the phone it retries by itself when you return.';
   else if(e.reason === 'PREMIUM_REQUIRED') msg = 'This needs Spotify Premium.';
   else if(e.status === 403) msg = 'Spotify refused (403). Check that this Spotify account is added under User Management in your Spotify developer app and has Premium.';
@@ -3480,7 +3827,9 @@ async function startPlayback(){
   if(!RUN || !RUN.cur) return;
   clearPlayError(); setPaused(false); $('#playStatus').textContent = 'Starting…'; $('#driftBox').style.display = 'none';
   try{
+    if(isVideo(RUN.cur)){ await playVideo(RUN.cur); keepAwake(true); return; }
     const dev = await playTrack(RUN.cur);
+    spotifyOn = true;
     $('#playStatus').textContent = 'Playing on ' + dev.name;
     keepAwake(true);
   }catch(e){ showPlayError(e); }
@@ -3493,6 +3842,36 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ============================== game flow ============================== */
+// Songs are drawn a few ahead, so their years can be looked up before they're dealt. RUN.next = [{ id, pl }], never shown.
+const AHEAD = 3;
+function drawSong(pool){
+  // first draw a playlist (among those that still have songs), then a song from it
+  const ok = new Set(pool.map(t => t.id));
+  const choices = PL.parts.map(p => ({ p, list: p.list.filter(t => ok.has(t.id)) })).filter(x => x.list.length);
+  if(!choices.length) return null;
+  const ch = choices[randInt(choices.length)];
+  return { id: ch.list[randInt(ch.list.length)].id, pl: ch.p.id };
+}
+// Drops drawn songs that no longer fit (playlist removed, decade unticked, ...) and draws up to n.
+function fillNext(pool, n){
+  const ok = new Set(pool.map(t => t.id));
+  RUN.next = (RUN.next || []).filter(x => ok.has(x.id) && trackById(x.id).src.includes(x.pl));
+  while(RUN.next.length < n){
+    const have = new Set(RUN.next.map(x => x.id)), x = drawSong(pool.filter(t => !have.has(t.id)));
+    if(!x) break;
+    RUN.next.push(x);
+  }
+}
+let aheadRun = 0;
+async function lookAhead(){
+  const mine = ++aheadRun;      // a newer song takes over from here
+  fillNext(eligible(), AHEAD); saveRun();
+  for(const id of [RUN.cur].concat(RUN.next.map(x => x.id))){      // one at a time: the song playing comes first
+    if(mine !== aheadRun) return;
+    if(id !== RUN.cur && isVideo(id) && geniusLog().length >= GENIUS_SOFT) continue;
+    try{ await checkNow(id); }catch{}
+  }
+}
 function nextSong(){
   if(!PL) return;
   ensureLog();
@@ -3505,18 +3884,15 @@ function nextSong(){
     $('#idleErr').textContent = 'No songs left in the selected decades.' + (skipPlayed() ? ' Songs from earlier games are being skipped; untick that under Deck → Memory, or use "Reset played songs".' : ' Start a new game or tick more decades in the Deck tab.');
     return;
   }
-  // first draw a playlist (among those that still have songs), then a song from it
-  const ok = new Set(pool.map(t => t.id));
-  const choices = PL.parts.map(p => ({ p, list: p.list.filter(t => ok.has(t.id)) })).filter(x => x.list.length);
-  const ch = choices[randInt(choices.length)];
-  const pick = ch.list[randInt(ch.list.length)];
+  fillNext(pool, 1);
+  const first = RUN.next.shift(), pick = trackById(first.id), ch = { p: { id: first.pl } };
   RUN.used.push(pick.id); RUN.cur = pick.id; RUN.curB = bucketOf(pick); RUN.curPl = ch.p.id; RUN.phase = 'playing';
   RUN.log.push({ id: pick.id, t: pick.t, a: pick.a.join(', '), y: null, st: 'playing', ts: Date.now(), pl: ch.p.id, pn: partNo(ch.p.id) });
   memPlayed(pick);
   if(!RUN.started) RUN.started = Date.now();
   saveRun();
   renderPlay(); renderDeck();
-  checkNow(pick.id).catch(() => {});      // quick Spotify check while the song starts, so the reveal is instant
+  lookAhead();      // look up this song's year and the next few while it plays, so the reveals are instant
   startPlayback();
 }
 async function reveal(){
@@ -3527,8 +3903,14 @@ async function reveal(){
   if(entry) entry.st = 'revealed';
   saveRun();
   renderPlay();
-  $('#answer').innerHTML = '<div class="spinner"></div><p class="muted">Checking Spotify…</p>';
-  try{ await checkNow(id); }catch(e){ if(e instanceof AuthError){ overlay('ovLogin'); return; } }
+  $('#answer').innerHTML = '<div class="spinner"></div><p class="muted">Checking ' + (isVideo(id) ? 'the release year' : 'Spotify') + '…</p>';
+  const check = checkNow(id);
+  if(isVideo(id)) check.then(() => {      // a late answer from MusicBrainz fills in the year by itself
+    if(entry){ entry.y = yearFor(id) || entry.y; saveRun(); }
+    if(RUN.cur === id && RUN.phase === 'revealed') renderAnswer();
+    renderPlayed();
+  }).catch(() => {});
+  try{ await (isVideo(id) ? Promise.race([check, sleep(4000)]) : check); }catch(e){ if(e instanceof AuthError){ overlay('ovLogin'); return; } }
   if(entry){ entry.y = yearFor(id) || entry.y; saveRun(); }
   if(RUN.cur === id) renderAnswer();
   renderPlayed();
@@ -3542,27 +3924,31 @@ function setOverride(t, y, src){
 function renderAnswer(){
   const t = trackById(RUN.cur); if(!t) return;
   const A = spotifyYear(t.d);
-  const r = YEARS[t.id] || { y: A, c: 'check', why: 'Couldn\'t look for earlier releases, so this is the album date.', a: A, ad: t.d };
+  const r = YEARS[t.id] || { y: A || t.up, up: !A && !!t.up, c: 'check', why: inflight[t.id] ? (!A && t.up ? 'This is the year the video was uploaded. ' : '') + 'Still looking up the real year. It will appear here by itself.' : 'Couldn\'t look for earlier releases, so this is the album date.', a: A, ad: t.d };
   const ov = OV[t.id] || memY(t.id), year = ov || r.y;
-  const b = year ? BK[decade(year)] : BK.unsure;
+  const guess = !ov && !!r.up, b = year ? BK[decade(year)] : BK.unsure;
   const conf = ov ? 'user' : r.c;
   const me = memOf(t.id), ys = me && me.y ? me.ys : 'you';
   const badge = { user: '<span class="badge b-user">' + (ys === 'musicbrainz' ? 'MusicBrainz year' : ys === 'import' ? 'Year from your file' : 'Your correction') + '</span>',
     ok:'<span class="badge b-verified">✓ Year looks right</span>',
-    check:'<span class="badge b-check">⚠ Worth a quick check</span>' }[conf];
+    check:'<span class="badge b-check">⚠ ' + (guess ? 'YouTube upload year, not confirmed' : 'Worth a quick check') + '</span>' }[conf];
   const g = 'https://www.google.com/search?q=' + encodeURIComponent('"' + cleanTitle(t.t) + '" ' + (t.a[0] || '') + ' release year');
   const row = (label, info, y, ids) => '<tr><td><b>' + escH(label) + '</b><br><small' + (ids ? ' id="' + ids[0] + '"' : '') + '>' + info + '</small></td><td class="y"' + (ids ? ' id="' + ids[1] + '"' : '') + '>' + (y || '—') + '</td></tr>';
   const checked = !!YEARS[t.id];
-  const rows =
+  const video = isVideo(t.id);
+  const rows = (video ? row('Release date on YouTube', escH((t.al ? t.al + ' · ' : '') + (t.d || 'not given')), r.a) +
+      row('Video uploaded to YouTube', escH(t.raw || ''), t.up) +
+      (LS.get('genius_key', '') ? row('Genius', escH(r.n ? (r.n.a ? r.n.a + ' - ' : '') + r.n.al + ' · ' + r.n.d : checked ? (r.quota ? 'no answer, will be tried again later' : 'not found') : 'not checked'), r.n && r.n.y) : '') +
+      (LS.get('tok', null) ? row('Spotify, earliest release', escH(r.s ? r.s.al + ' · ' + r.s.d : checked ? 'none found' : 'not checked'), r.s && r.s.y) : '') :
     row('Album in your playlist', escH((t.al || '') + (isCompilation(t) ? ' (compilation)' : '') + ' · released ' + (r.ad || t.d || 'no date')), r.a) +
     row('Same recording, earliest release', escH(r.i ? r.i.al + ' · ' + r.i.d : (t.isrc ? (checked ? 'none found' : 'not checked') : 'no recording code')), r.i && r.i.y) +
-    row('Same song by ' + (t.a[0] || 'the artist') + ', earliest release', escH(r.s ? r.s.al + ' · ' + r.s.d : (checked ? 'none found' : 'not checked')), r.s && r.s.y) +
+    row('Same song by ' + (t.a[0] || 'the artist') + ', earliest release', escH(r.s ? r.s.al + ' · ' + r.s.d : (checked ? 'none found' : 'not checked')), r.s && r.s.y)) +
     row('MusicBrainz, earliest release', '<span class="searching">Searching…</span>', '…', ['mbInfo', 'mbYear']);
-  const qr = LS.get('qr', true) ? '<div class="qrsmall">' + qrSvg('https://open.spotify.com/track/' + t.id) + '</div><div class="muted" style="font-size:12px">Scan to open it in Spotify</div>' : '';
+  const qr = LS.get('qr', true) ? '<div class="qrsmall">' + qrSvg(songUrl(t.id)) + '</div><div class="muted" style="font-size:12px">Scan to open it in ' + (video ? 'YouTube' : 'Spotify') + '</div>' : '';
   const box = $('#answer');
   box.style.setProperty('--dc', b.color);
   box.innerHTML =
-    '<div class="year">' + (year || '????') + '</div>' +
+    '<div class="year">' + (year ? year + (guess ? '?' : '') : '????') + '</div>' +
     '<div class="decade">' + (year ? b.label : 'Year unknown') + '</div>' +
     '<div class="title">' + escH(t.t) + '</div>' +
     '<div class="artist">' + escH(t.a.join(', ')) + '</div>' +
@@ -3575,7 +3961,7 @@ function renderAnswer(){
     '<div class="mbact" id="mbHint"></div>' +
     '<details' + (conf === 'check' ? ' open' : '') + '><summary>Release dates for this song</summary>' +
       '<table class="sources">' + rows + '</table>' +
-      '<p class="muted" style="font-size:12px">The year shown is the earliest of the first three rows. MusicBrainz is for reference; the button under "Correct the year" switches to its year in one tap.</p>' +
+      '<p class="muted" style="font-size:12px">' + (video ? 'The year shown is the earliest of these.' : 'The year shown is the earliest of the first three rows. MusicBrainz is for reference; the button under "Correct the year" switches to its year in one tap.') + '</p>' +
       '<button class="btn ghost small" id="recheckOne">Check again</button>' +
     '</details>' + qr;
   $('#fixYear').onclick = () => {
@@ -3587,7 +3973,7 @@ function renderAnswer(){
     else alert('Please enter a year between 1901 and ' + (THIS_YEAR + 1) + '.');
   };
   $('#recheckOne').onclick = async () => {
-    delete YEARS[t.id]; LS.del('sy_' + t.id); delete MB[t.id]; LS.del('mb_' + t.id);
+    delete YEARS[t.id]; delete geniusSeen[t.id]; LS.del('sy_' + t.id); delete MB[t.id]; LS.del('mb_' + t.id);
     box.innerHTML = '<div class="spinner"></div><p class="muted">Checking again…</p>';
     try{ await checkNow(t.id); }catch{}
     const e = logFind(t.id); if(e){ e.y = yearFor(t.id) || e.y; saveRun(); }
@@ -3599,8 +3985,11 @@ const MB = {}, mbInflight = {};
 function loadMB(t){
   const cached = MB[t.id] || LS.get('mb_' + t.id, null);
   if(cached){ MB[t.id] = cached; showMB(t, cached); return; }
+  if(isVideo(t.id) && YEARS[t.id] && (YEARS[t.id].n || YEARS[t.id].s)){      // already found elsewhere: no need to wait for MusicBrainz
+    $('#mbInfo').textContent = 'Not needed, the year was found already'; $('#mbYear').textContent = '—'; $('#mbHint').innerHTML = ''; return;
+  }
   showMB(t, null);
-  if(mbInflight[t.id]) return;
+  if(mbInflight[t.id] || (isVideo(t.id) && inflight[t.id])) return;
   mbInflight[t.id] = mbEarliest(t)
     .then(r => { MB[t.id] = r; if(!r.failed) LS.set('mb_' + t.id, r); })
     .catch(() => { MB[t.id] = { failed: true }; })
@@ -3641,7 +4030,7 @@ function checkNow(id){
   if(YEARS[id] && !YEARS[id].failed) return Promise.resolve(YEARS[id]);
   if(inflight[id]) return inflight[id];
   const t = trackById(id); if(!t) return Promise.resolve(null);
-  inflight[id] = spotifyCheck(t).then(r => {
+  inflight[id] = (isVideo(id) ? ytCheck : spotifyCheck)(t).then(r => {
     YEARS[id] = r;
     if(!r.failed) LS.set('sy_' + id, r);
     return r;
@@ -3649,12 +4038,13 @@ function checkNow(id){
   return inflight[id];
 }
 // Songs whose Spotify date is doubtful: compilations, remasters/deluxe editions, or no usable date.
-const doubtful = t => !YEARS[t.id] && !OV[t.id] && (isCompilation(t) || looksReissue(t) || !spotifyYear(t.d));
-let pcRunning = false, pcStop = false, pcDone = 0, pcTotal = 0, pcMsg = '';
+// YouTube songs are left out: looking up a whole playlist would use up Genius's search limit.
+const doubtful = t => !isVideo(t.id) && !YEARS[t.id] && !OV[t.id] && (isCompilation(t) || looksReissue(t) || !spotifyYear(t.d));
+let pcStart = 0, pcRunning = false, pcStop = false, pcDone = 0, pcTotal = 0, pcMsg = '';
 async function precheck(){
   if(pcRunning || !PL) return;
   const queue = PL.tracks.filter(doubtful);
-  pcRunning = true; pcStop = false; pcDone = 0; pcTotal = queue.length; pcMsg = '';
+  pcStart = Date.now(); pcRunning = true; pcStop = false; pcDone = 0; pcTotal = queue.length; pcMsg = '';
   renderPrecheck();
   for(const t of queue){
     if(pcStop || !PL) break;
@@ -3677,17 +4067,17 @@ function renderPrecheck(){
   if(pcRunning){
     $('#vbarWrap').style.display = '';
     $('#vFill').style.width = (pcTotal ? pcDone / pcTotal * 100 : 0) + '%';
-    $('#vText').innerHTML = 'Pre-checking on Spotify: ' + pcDone + ' / ' + pcTotal + ' · about ' + Math.max(1, Math.ceil((pcTotal - pcDone) / 60)) + ' min left';
+    $('#vText').innerHTML = 'Pre-checking: ' + pcDone + ' / ' + pcTotal + ' · about ' + Math.max(1, Math.ceil((pcDone ? (Date.now() - pcStart) / pcDone / 1000 : 2) * (pcTotal - pcDone) / 60)) + ' min left';
     btn.textContent = 'Stop'; btn.style.display = '';
     return;
   }
   $('#vbarWrap').style.display = 'none';
   const msg = pcMsg ? '<span class="err">' + escH(pcMsg) + '</span><br>' : '';
   if(n){
-    $('#vText').innerHTML = msg + fmt(n) + ' songs come from compilations or reissues, so their Spotify date may be late. Each one is checked instantly when it\'s dealt, or pre-check them all now (about ' + Math.max(1, Math.ceil(n / 60)) + ' min).';
+    $('#vText').innerHTML = msg + fmt(n) + ' songs come from compilations or reissues, so their Spotify date may be late. Each one is checked when it\'s dealt, or pre-check them all now (about ' + Math.max(1, Math.ceil(n / 60)) + ' min).';
     btn.textContent = 'Pre-check'; btn.style.display = '';
   }else{
-    $('#vText').innerHTML = msg + '<span class="ok">✓ No doubtful Spotify dates left in this playlist.</span>';
+    $('#vText').innerHTML = msg + (PL.tracks.some(t => !isVideo(t.id)) ? '<span class="ok">✓ No doubtful Spotify dates left.</span>' : 'The real years are looked up as the songs are played.');
     btn.style.display = 'none';
   }
 }
@@ -3695,6 +4085,7 @@ function renderPrecheck(){
 /* ============================== rendering ============================== */
 function renderPlay(){
   const phase = RUN ? RUN.phase : 'idle';
+  syncYT();
   ['pIdle','pPlaying','pReveal'].forEach(id => $('#' + id).classList.toggle('on',
     (id === 'pIdle' && phase === 'idle') || (id === 'pPlaying' && phase === 'playing') || (id === 'pReveal' && phase === 'revealed')));
   $('#idleNoPl').style.display = PL ? 'none' : '';
@@ -3722,7 +4113,7 @@ function renderDeck(){
   const sk = {}, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   PARTS.forEach(p => Object.entries(p.skipped || {}).forEach(([k, v]) => { sk[k] = (sk[k] || 0) + v; }));
   const shared = PARTS.reduce((n, p) => n + p.tracks.length, 0) - PL.tracks.length;
-  const skippedTxt = [sk.duplicates && pl(sk.duplicates, 'duplicate'), sk.local && pl(sk.local, 'local file'), sk.unavailable && sk.unavailable + ' not playable in your country', sk.other && sk.other + ' podcast/other'].filter(Boolean).join(', ');
+  const skippedTxt = [sk.duplicates && pl(sk.duplicates, 'duplicate'), sk.local && pl(sk.local, 'local file'), sk.unavailable && sk.unavailable + ' not playable in your country', sk.deleted && pl(sk.deleted, 'deleted or private video'), sk.blocked && sk.blocked + ' not playable outside YouTube', sk.other && sk.other + ' podcast/other'].filter(Boolean).join(', ');
   $('#plOwner').textContent = (PARTS.length === 1 && PARTS[0].owner ? 'by ' + PARTS[0].owner + ' · ' : '') + fmt(PL.tracks.length) + ' playable songs' +
     (shared > 0 ? ' (' + pl(shared, 'song') + ' appear in more than one playlist and count once)' : '') + (skippedTxt ? ' · left out: ' + skippedTxt : '');
   const c = counts();
@@ -3768,7 +4159,7 @@ function renderPlaylists(){
   box.innerHTML = PARTS.map((p, i) => {
     const left = (p.list || []).filter(t => elig.has(t.id)).length;
     return '<div class="plrow"><span class="plno">' + (i + 1) + '</span>' +
-      '<div class="plinfo"><b>' + escH(p.name) + '</b><small>' + fmt(p.tracks.length) + ' songs · ' + fmt(left) + ' left' + (p.owner ? ' · ' + escH(p.owner) : '') + '</small></div>' +
+      '<div class="plinfo"><b>' + escH(p.name) + '</b><small>' + fmt(p.tracks.length) + ' songs · ' + fmt(left) + ' left' + (isYT(p.id) ? ' · YouTube' : '') + (p.owner ? ' · ' + escH(p.owner) : '') + '</small></div>' +
       '<div class="plbtns">' +
         '<button data-act="up" data-i="' + i + '" title="Move up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
         '<button data-act="down" data-i="' + i + '" title="Move down" aria-label="Move down"' + (i === PARTS.length - 1 ? ' disabled' : '') + '>↓</button>' +
@@ -3788,14 +4179,14 @@ function renderPlaylists(){
     else if(act === 'swap'){ REPLACING = REPLACING === i ? -1 : i; renderPlaylists(); const inp = $('#replInput'); if(inp) inp.focus(); }
   });
   if(REPLACING >= 0 && $('#replGo')){
-    const goRepl = () => { const id = parsePlaylistId($('#replInput').value); if(!id){ deckMsg('That isn\'t a Spotify playlist link.', 'err'); return; } addPlaylist(id, REPLACING); };
+    const goRepl = () => { const id = parsePlaylistId($('#replInput').value); if(!id){ deckMsg('That isn\'t a Spotify or YouTube playlist link.', 'err'); return; } addPlaylist(id, REPLACING); };
     $('#replGo').onclick = goRepl;
     $('#replInput').onkeydown = e => { if(e.key === 'Enter') goRepl(); };
     $('#replCancel').onclick = () => { REPLACING = -1; renderPlaylists(); };
     if($('#replRecent')) $('#replRecent').onchange = e => { if(e.target.value) addPlaylist(e.target.value, REPLACING, true); };
   }
   $('#addRow').style.display = SLOTS.length >= MAX_PL ? 'none' : '';
-  $('#plInput').placeholder = SLOTS.length ? 'Paste a link to add playlist ' + (SLOTS.length + 1) : 'Paste a Spotify playlist link';
+  $('#plInput').placeholder = SLOTS.length ? 'Paste a link to add playlist ' + (SLOTS.length + 1) : 'Paste a Spotify or YouTube playlist link';
 }
 
 /* ============================== playlist storage (track lists can be big, so they go to IndexedDB) ============================== */
@@ -3833,7 +4224,7 @@ function buildPL(){
     p.list = [];
     for(const t of p.tracks){
       let x = TRACKMAP.get(t.id);
-      if(!x){ x = Object.assign({}, t, { src: [] }); TRACKMAP.set(t.id, x); tracks.push(x); }
+      if(!x){ x = Object.assign({}, t, (YEARS[t.id] && YEARS[t.id].g) || {}, { src: [] }); TRACKMAP.set(t.id, x); tracks.push(x); }
       if(!x.src.includes(p.id)) x.src.push(p.id);
       p.list.push(x);
     }
@@ -3860,8 +4251,18 @@ function afterPlaylistsChange(){
   renderPlay(); renderDeck();
 }
 function plErrorMsg(e){
+  if(e instanceof YTError) return escH(e.message);
+  if(e.status === 429) return 'Spotify\'s usage limit was reached. Wait a while and try again.';
   if(e.status === 404) return 'Playlist not found. It must be public (or yours). Playlists made by Spotify itself, such as "All Out 80s", can\'t be read. Copy their songs into a playlist of your own.';
-  if(e.status === 403) return 'Spotify refused (403). Is your account added under User Management in the developer dashboard? If you used an older version of this app, log out in Settings and log in again.';
+  if(e.songsRefused) return 'Spotify lets this app see the playlist, but not its songs. That usually means it belongs to someone else: personal apps can only read playlists you own or collaborate on. In Spotify, copy its songs into a new playlist of your own and paste that link. (Spotify said: ' + escH(e.message) + ')';
+  if(e.status === 403){
+    const m = e.message || '';
+    const fix = /premium/i.test(m) ? 'The account that owns the developer app needs an active Spotify Premium subscription.'
+      : /regist|dashboard/i.test(m) ? 'The account you logged in with isn\'t allowed to use this developer app. Log out in Settings and log in with the account that owns it, or add this account under User Management in the developer dashboard.'
+      : /scope/i.test(m) ? 'Log out in Settings and log in again to renew the permissions.'
+      : 'Check that you logged in with the account that owns the developer app, and that it has Spotify Premium.';
+    return 'Spotify refused (403). ' + fix + '<br>Spotify said: “' + escH(m) + '”';
+  }
   return 'Couldn\'t load the playlist: ' + escH(e.message);
 }
 let plBusy = false;
@@ -3869,24 +4270,27 @@ function setLoadBusy(b){ ['#loadBtn', '#loadBtn2', '#replGo'].forEach(sel => { c
 // Adds a playlist (slot = null), replaces the one at position `slot`, or refreshes one already in the game.
 async function addPlaylist(id, slot, useCache){
   if(plBusy) return;
-  const msg = (h, c) => { deckMsg(h, c); $('#idleErr').innerHTML = c === 'err' ? h : ''; };
+  const msg = (h, c) => { deckMsg(h, c); $('#idleErr').innerHTML = c === 'err' ? h : c ? '' : '<span class="muted">' + h + '</span>'; };
   const already = SLOTS.indexOf(id);
   if(slot == null && already < 0 && SLOTS.length >= MAX_PL){ msg('This game already has ' + MAX_PL + ' playlists. Remove or replace one first.', 'err'); return; }
   if(slot != null && already >= 0 && already !== slot){ msg('That playlist is already number ' + (already + 1) + ' in this game.', 'err'); return; }
   plBusy = true; setLoadBusy(true);
   let pl = useCache ? await plGet(id) : null;
+  if(oldYT(pl)) pl = null;
   try{
     if(!pl){ msg('Loading playlist…'); pl = await fetchPlaylist(id, (n, total) => msg('Loading songs: ' + fmt(n) + (total ? ' / ' + fmt(total) : '') + '…')); }
   }catch(e){
     plBusy = false; setLoadBusy(false);
     if(e instanceof AuthError){ overlay('ovLogin'); return; }
-    msg(plErrorMsg(e), 'err'); return;
+    msg(plErrorMsg(e), 'err');
+    if(e.needKey) askYTKey(LS.get('yt_key', '') ? e.message : '', () => addPlaylist(id, slot));
+    return;
   }
   plBusy = false; setLoadBusy(false);
   if(!pl.tracks.length){ msg('This playlist has no playable songs.', 'err'); return; }
   await plPut(pl);
   let note;
-  if(already >= 0 && (slot == null || slot === already)){ PARTS[already] = pl; note = 'Playlist ' + (already + 1) + ' updated from Spotify: ' + fmt(pl.tracks.length) + ' songs.'; }
+  if(already >= 0 && (slot == null || slot === already)){ PARTS[already] = pl; note = 'Playlist ' + (already + 1) + ' updated from ' + (isYT(id) ? 'YouTube' : 'Spotify') + ': ' + fmt(pl.tracks.length) + ' songs.'; }
   else if(slot != null){ SLOTS[slot] = id; PARTS[slot] = pl; note = 'Playlist ' + (slot + 1) + ' is now “' + escH(pl.name) + '” (' + fmt(pl.tracks.length) + ' songs).'; }
   else { SLOTS.push(id); PARTS.push(pl); note = 'Added as playlist ' + SLOTS.length + ': “' + escH(pl.name) + '” (' + fmt(pl.tracks.length) + ' songs).'; }
   REPLACING = -1;
@@ -3925,9 +4329,9 @@ async function loadGame(){
   const parts = [];
   for(const id of slots.slice(0, MAX_PL)){
     let pl = await plGet(id);
-    if(!pl){
-      try{ deckMsg('Loading playlist ' + (parts.length + 1) + ' from Spotify…'); pl = await fetchPlaylist(id); await plPut(pl); }
-      catch(e){ if(e instanceof AuthError){ overlay('ovLogin'); return; } deckMsg(plErrorMsg(e), 'err'); }
+    if(!pl || oldYT(pl)){
+      try{ deckMsg('Loading playlist ' + (parts.length + 1) + '…'); pl = await fetchPlaylist(id); await plPut(pl); deckMsg(''); }
+      catch(e){ if(e instanceof AuthError && !LS.get('no_spotify', false)){ overlay('ovLogin'); return; } deckMsg(e instanceof AuthError ? 'A Spotify playlist was left out. Log in to Spotify to use it.' : plErrorMsg(e), 'err'); }
     }
     if(pl) parts.push(pl);
   }
@@ -3936,8 +4340,9 @@ async function loadGame(){
   afterPlaylistsChange();
   ensureLog();
   if(RUN.phase === 'playing' || RUN.phase === 'revealed') deviceId = null;
-  if(RUN.phase === 'playing') setPaused(true);
+  if(RUN.phase === 'playing' || (RUN.cur && isVideo(RUN.cur))) setPaused(true);
   if(RUN.phase === 'revealed' && !YEARS[RUN.cur]) reveal();
+  if(RUN.cur && RUN.phase !== 'idle') lookAhead();
 }
 
 /* ============================== played songs ============================== */
@@ -3947,7 +4352,7 @@ function archiveGame(){
   const games = LS.get('games', []);
   games.unshift({ id: randStr(8), pl: PL ? PL.name : 'Playlist', start: RUN.started || RUN.log[0].ts, end: Date.now(),
     pls: PARTS.map(p => ({ id: p.id, name: p.name })),
-    log: RUN.log.map(e => ({ id: e.id, t: e.t, a: e.a, y: yearFor(e.id) || e.y, st: e.st === 'playing' ? 'skipped' : e.st,
+    log: RUN.log.map(e => ({ id: e.id, t: e.t, a: e.a, y: isGuess(e.id) ? null : yearFor(e.id) || e.y, st: e.st === 'playing' ? 'skipped' : e.st,
       pl: e.pl, pn: partNo(e.pl) || e.pn })) });
   while(games.length > GAMES_MAX || !LS.set('games', games)){ games.pop(); if(!games.length) break; }
 }
@@ -3997,14 +4402,14 @@ function renderPlayed(){
     const y = v.archived ? e.y : (yearFor(e.id) || e.y);
     const col = y ? BK[decade(y)].color : '#8B8497';
     if(!v.archived && RUN && e.id === RUN.cur && RUN.phase === 'revealed')
-      return '<div class="pr cur" data-cur="1"><span class="pn">' + n + '</span><span class="py" style="background:' + col + '">' + (y || '…') + '</span>' + badge(e) +
+      return '<div class="pr cur" data-cur="1"><span class="pn">' + n + '</span><span class="py" style="background:' + col + '">' + (y ? y + (!v.archived && isGuess(e.id) ? '?' : '') : '…') + '</span>' + badge(e) +
         '<div class="pt"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + ' · tap to go back to it</small></div><span class="tag now">now</span></div>';
     return '<div class="pr' + (e.st === 'skipped' ? ' skipped' : '') + '"><span class="pn">' + n + '</span>' +
-      '<span class="py" style="background:' + col + '">' + (y || '…') + '</span>' + badge(e) +
-      '<a class="pt" href="https://open.spotify.com/track/' + escH(e.id) + '" target="_blank" rel="noopener"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + (e.p > 1 ? ' · played ' + e.p + '×' : '') + '</small></a>' +
+      '<span class="py" style="background:' + col + '">' + (y ? y + (!v.archived && isGuess(e.id) ? '?' : '') : '…') + '</span>' + badge(e) +
+      '<a class="pt" href="' + escH(songUrl(e.id)) + '" target="_blank" rel="noopener"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + (e.p > 1 ? ' · played ' + e.p + '×' : '') + '</small></a>' +
       (e.st === 'skipped' ? '<span class="tag">skipped</span>' : '') + '</div>';
   }).join('') + (!v.archived && RUN && RUN.cur && v.log.length > 1
-    ? '<p class="muted" style="font-size:12px;margin-top:10px">Tapping an earlier song opens it in Spotify, which stops the game song. Come back and tap the highlighted song to return to it.</p>' : '');
+    ? '<p class="muted" style="font-size:12px;margin-top:10px">Tapping an earlier song opens it in Spotify or YouTube. In Spotify, that stops the game song. Come back and tap the highlighted song to return to it.</p>' : '');
   $('#playedList').querySelectorAll('[data-cur]').forEach(el => el.onclick = backToGameSong);
 }
 // Playlist number of a played song: its current number in this game, or the number it had in an older game.
@@ -4021,7 +4426,7 @@ function plNameOf(e, v){
 function playedRows(){
   const v = playedView();
   const hiddenId = !v.archived && RUN && RUN.phase === 'playing' ? RUN.cur : null;
-  return { v, rows: v.log.map((e, i) => ({ n: i + 1, y: (v.archived ? e.y : (yearFor(e.id) || e.y)) || '', t: e.t, a: e.a, st: e.st, id: e.id,
+  return { v, rows: v.log.map((e, i) => ({ n: i + 1, y: (v.archived ? e.y : isGuess(e.id) ? '' : (yearFor(e.id) || e.y)) || '', t: e.t, a: e.a, st: e.st, id: e.id,
       pn: plNo(e, v), pln: plNameOf(e, v) }))
     .filter(r => r.id !== hiddenId) };
 }
@@ -4040,7 +4445,7 @@ function downloadPlayed(){
   if($('#gameSel').value === '__mem') return exportMemory();
   const { v, rows } = playedRows();
   const cell = x => { const s = String(x == null ? '' : x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const out = [['No','Year','Title','Artist','Playlist no.','Playlist','Status','Spotify link']].concat(rows.map(r => [r.n, r.y, r.t, r.a, r.pn || '', r.pln || '', r.st, 'https://open.spotify.com/track/' + r.id]));
+  const out = [['No','Year','Title','Artist','Playlist no.','Playlist','Status','Song link']].concat(rows.map(r => [r.n, r.y, r.t, r.a, r.pn || '', r.pln || '', r.st, songUrl(r.id)]));
   saveFile(toCSV(out), ((v.name || 'game') + ' ' + (v.start ? new Date(v.start).toISOString().slice(0, 10) : '')).replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 70) + ' played.csv');
 }
 
@@ -4048,13 +4453,13 @@ function downloadPlayed(){
 function downloadCSV(){
   const used = new Set(RUN.used);
   const cell = v => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const rows = [['Title','Artists','Playlist no.','Album','Album type','Spotify release date','Album year','Same recording, earliest','Same song, earliest','Year used','Status','Decade','Your correction','In this game','Spotify link']];
+  const rows = [['Title','Artists','Playlist no.','Album','Album type','Spotify release date','Album year','Same recording, earliest','Same song, earliest','Year used','Status','Decade','Your correction','In this game','Song link']];
   for(const t of PL.tracks){
     const r = YEARS[t.id], b = bucketOf(t);
-    const status = (OV[t.id] || memY(t.id)) ? 'your year' : r ? (r.c === 'ok' ? 'ok' : 'worth a check') : (isCompilation(t) ? 'compilation, not checked yet' : 'Spotify date, not checked yet');
+    const status = (OV[t.id] || memY(t.id)) ? 'your year' : isGuess(t.id) ? 'YouTube upload year only' : r ? (r.c === 'ok' ? 'ok' : 'worth a check') : (isCompilation(t) ? 'compilation, not checked yet' : 'not checked yet');
     rows.push([t.t, t.a.join(', '), (t.src || []).map(partNo).filter(Boolean).join(', '), t.al, t.at || '', t.d || '', spotifyYear(t.d) || '', r && r.i ? r.i.y : '', r && r.s ? r.s.y : '',
       yearFor(t.id) || '', status, BK[b.b].label, OV[t.id] || memY(t.id) || '',
-      t.id === RUN.cur ? 'now playing' : used.has(t.id) ? 'used' : 'available', 'https://open.spotify.com/track/' + t.id]);
+      t.id === RUN.cur ? 'now playing' : used.has(t.id) ? 'used' : 'available', songUrl(t.id)]);
   }
   saveFile(toCSV(rows), (PARTS.length === 1 ? PARTS[0].name : 'Hidden Track ' + PARTS.length + ' playlists').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) + ' years.csv');
 }
@@ -4084,12 +4489,13 @@ function wire(){
     if(!/^[a-f0-9]{32}$/i.test(v)){ $('#setupErr').textContent = 'A Client ID is 32 letters and digits. Copy it from your Spotify app\'s page.'; return; }
     LS.set('client_id', v); LS.del('tok'); boot();
   };
-  $('#loginBtn').onclick = login;
+  $('#loginBtn').onclick = () => clientId() ? login() : overlay('ovSetup');
+  document.querySelectorAll('.skipSpotify').forEach(a => a.onclick = e => { e.preventDefault(); LS.set('no_spotify', true); boot(); });
   $('#loginToSetup').onclick = e => { e.preventDefault(); overlay('ovSetup'); };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
   const go = inp => {
     const id = parsePlaylistId($(inp).value);
-    if(!id){ deckMsg('That isn\'t a Spotify playlist link.', 'err'); $('#idleErr').textContent = 'That isn\'t a Spotify playlist link.'; return; }
+    if(!id){ deckMsg('That isn\'t a Spotify or YouTube playlist link.', 'err'); $('#idleErr').textContent = 'That isn\'t a Spotify or YouTube playlist link.'; return; }
     $(inp).value = ''; addPlaylist(id);
   };
   $('#loadBtn').onclick = () => go('#plInput');
@@ -4152,6 +4558,34 @@ function wire(){
   $('#optRepeat').onchange = e => LS.set('repeat', e.target.checked);
   $('#optWake').onchange = e => LS.set('wake', e.target.checked);
   $('#optQR').onchange = e => { LS.set('qr', e.target.checked); if(RUN && RUN.phase === 'revealed') renderAnswer(); };
+  $('#copyEnvBtn').onclick = async e => {
+    const btn = e.target, text = Object.entries(ENV_KEYS).map(([n, k]) => n + '=' + LS.get(k, '')).join('\n') + '\n';
+    try{ await navigator.clipboard.writeText(text); btn.textContent = 'Copied. Paste into .env'; }catch{ btn.textContent = 'Couldn\'t copy'; }
+    setTimeout(() => { btn.textContent = 'Copy keys for .env'; }, 3000);
+  };
+  $('#geniusBtn').onclick = () => { $('#geniusKey').value = LS.get('genius_key', ''); $('#geniusErr').textContent = ''; overlay('ovGenius'); };
+  $('#cancelGenius').onclick = () => overlay(null);
+  $('#saveGenius').onclick = async () => {
+    const v = $('#geniusKey').value.trim(), btn = $('#saveGenius');
+    if(!v){ LS.del('genius_key'); overlay(null); return; }
+    btn.disabled = true; $('#geniusErr').textContent = '';
+    try{ await geniusSearch('Queen Bohemian Rhapsody', v); }
+    catch{ $('#geniusErr').textContent = 'Genius didn\'t accept this token, or can\'t be reached. Use the access token, not the client ID or secret.'; return; }
+    finally{ btn.disabled = false; }
+    LS.set('genius_key', v); geniusHold = geniusWait = 0; Object.keys(geniusSeen).forEach(k => { delete geniusSeen[k]; });
+    Object.keys(YEARS).forEach(k => { if(isVideo(k) && YEARS[k].up){ delete YEARS[k]; LS.del('sy_' + k); } });      // songs without a real year get another chance
+    overlay(null); renderDeck();
+    if(RUN && RUN.cur && RUN.phase !== 'idle') lookAhead();
+  };
+  $('#ytKeyBtn').onclick = () => askYTKey();
+  $('#saveYtKey').onclick = () => {
+    const v = $('#ytKey').value.trim(), then = ytPending;
+    if(v && !/^[\w-]{30,}$/.test(v)){ $('#ytErr').textContent = 'That doesn\'t look like an API key. Copy the whole key from the Credentials page.'; return; }
+    if(v) LS.set('yt_key', v); else LS.del('yt_key');
+    ytPending = null; overlay(null);
+    if(v && then) then();
+  };
+  $('#cancelYtKey').onclick = () => { ytPending = null; overlay(null); };
   $('#closeSettings').onclick = () => overlay(null);
   $('#logoutBtn').onclick = () => { LS.del('tok'); overlay('ovLogin'); };
   $('#resetClientBtn').onclick = () => { LS.del('tok'); LS.del('client_id'); $('#clientId').value = ''; overlay('ovSetup'); };
@@ -4161,17 +4595,36 @@ function wire(){
     overlay(null); renderDeck();
   };
 }
+// Keys from an optional .env file next to this page (local use only; Git ignores it).
+// A value is taken over when it's new or has changed in the file, so a key changed in Settings isn't overwritten on every start.
+const ENV_KEYS = { SPOTIFY_CLIENT_ID: 'client_id', YOUTUBE_API_KEY: 'yt_key', GENIUS_ACCESS_TOKEN: 'genius_key' };
+async function loadEnv(){
+  if(!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
+  let text = '';
+  try{ const r = await fetch('.env', { cache: 'no-store' }); if(!r.ok) return; text = await r.text(); }catch{ return; }
+  const seen = LS.get('env_seen', {});
+  for(const line of text.split(/\r?\n/)){
+    const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/), k = m && Object.hasOwn(ENV_KEYS, m[1]) && ENV_KEYS[m[1]];
+    const v = k && m[2].replace(/^(["'])(.*)\1$/, '$2');
+    if(!v || (seen[k] === v && LS.get(k, ''))) continue;
+    if(k === 'client_id' && LS.get(k, '') !== v) LS.del('tok');      // a login belongs to one Client ID
+    LS.set(k, v); seen[k] = v;
+  }
+  LS.set('env_seen', seen);
+}
 async function boot(){
-  if(!clientId()){ overlay('ovSetup'); return; }
-  if(!LS.get('client_id', '')) LS.set('client_id', clientId());
+  const noSp = LS.get('no_spotify', false);
+  if(!clientId() && !noSp){ overlay('ovSetup'); return; }
+  if(clientId() && !LS.get('client_id', '')) LS.set('client_id', clientId());
   try{ await handleCallback(); }
   catch(e){ overlay('ovLogin'); $('#loginErr').textContent = e.message; return; }
-  if(!LS.get('tok', null)){ overlay('ovLogin'); return; }
+  if(!LS.get('tok', null) && !noSp){ overlay('ovLogin'); return; }
   overlay(null);
+  IDB.del(IDBKeyRange.bound('ytm_', 'ytm_\uffff')).catch(() => {});      // Spotify matches saved by an earlier version
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch{}   // ask the browser not to clear the app's data
   await loadGame();
 }
-if(typeof window !== 'undefined' && !window.__TEST__){ loadCaches(); loadMem(); migrateToMemory(); wire(); boot(); }
+if(typeof window !== 'undefined' && !window.__TEST__){ loadCaches(); loadMem(); migrateToMemory(); wire(); loadEnv().finally(() => { $('#clientId').value = clientId(); boot(); }); }
 </script>
 </body>
 </html>
